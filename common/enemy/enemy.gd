@@ -17,6 +17,8 @@ var current_health: float = 100.0
 @export_group("attack")
 @export var attack_damage: float = 10.0
 @export var attack_range: float = 2.0
+@export var attack_reach: float = 1.2
+@export var attack_lunge_speed: float = 5.0
 @export var vision_range: float = 10.0
 @export var chase_time: float = 5.0
 var is_chasing:bool = false
@@ -118,7 +120,7 @@ func _physics_process(delta: float) -> void:
 	if player == null or not player.is_alive:
 		current_state = "idle"
 		is_chasing = false
-	elif _player_in_attack_range():
+	elif _player_in_attack_range() or attack_phase == AttackPhase.WINDUP:
 		current_state = "attack"
 	elif _chasing_player():
 		current_state = "move"
@@ -152,9 +154,17 @@ func _physics_process(delta: float) -> void:
 		"attack":
 			_look_at_target(player.global_position, delta)
 			_update_attack(delta)
-			var lateral := _strafe_velocity(delta)
-			velocity.x = lateral.x
-			velocity.z = lateral.z
+			if attack_phase == AttackPhase.WINDUP:
+				var to_player: Vector3 = player.global_position - global_position
+				to_player.y = 0.0
+				if to_player.length_squared() > 0.0001:
+					var lunge := to_player.normalized() * attack_lunge_speed
+					velocity.x = lunge.x
+					velocity.z = lunge.z
+			else:
+				var lateral := _strafe_velocity(delta)
+				velocity.x = lateral.x
+				velocity.z = lateral.z
 		"dead":
 			velocity.x = 0.0
 			velocity.z = 0.0
@@ -202,9 +212,15 @@ func _look_at_target(target: Vector3, delta: float) -> void:
 
 
 func _player_in_attack_range() -> bool:
+	return _player_within_reach(0.0)
+
+func _player_within_reach(grace: float) -> bool:
 	if player == null or not player.is_alive:
 		return false
-	if global_position.distance_to(player.global_position) > minf(attack_range, vision_range):
+	var offset: Vector3 = player.global_position - global_position
+	if absf(offset.y) > 1.6:
+		return false
+	if Vector2(offset.x, offset.z).length() > minf(attack_range + grace, vision_range):
 		return false
 	return _has_line_of_sight()
 
@@ -299,9 +315,9 @@ func _on_chase_timer_timeout() -> void:
 func _deal_damage():
 	if not is_alive or player == null or not player.is_alive:
 		return
-	if not _player_in_attack_range():
+	if not _player_within_reach(attack_reach):
 		return
-	var direction = global_position.direction_to(player.global_position)
+	var direction := global_position.direction_to(player.global_position)
 	player.get_damage(attack_damage, direction, true)
 
 

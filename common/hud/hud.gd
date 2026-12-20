@@ -1,6 +1,6 @@
 extends Control
 
-const FALLBACK_WEAPON_NAMES: Array[String] = ["Knife", "Pistol", "Assault Rifle", "Assault Burst Rifle", "LMG"]
+const FALLBACK_WEAPON_NAMES: Array[String] = ["Knife", "Pistol", "Assault Rifle", "Burst Rifle", "LMG"]
 const SELECTOR_HOLD_TIME: float = 2.5
 const SELECTOR_FADE_TIME: float = 0.35
 const HITMARKER_SFX_PATH: String = "res://resources/sfx/hud/hitmarker.wav"

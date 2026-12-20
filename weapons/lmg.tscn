@@ -11,7 +11,7 @@ animation_reload = "lmg_reload"
 bullet_type = 5
 damage = 60.0
 cooldown = 0.1
-burst_mode = true
+fire_mode = 1
 mag_capacity = 100
 firing_streams = Array[AudioStream]([ExtResource("2_lmg"), ExtResource("3_lmgb")])
 firing_volume_db = -3.5
@@ -27,7 +27,7 @@ spread_max = 4.5
 transform = Transform3D(0.99619466, 0.0075961226, 0.086824074, 0, 0.9961947, -0.08715573, -0.08715573, 0.08682408, 0.99240386, 0.4, -0.05, 0.2)
 
 [node name="FocusedAimPosition" parent="." index="1" unique_id=1608304768]
-transform = Transform3D(1, 0, 0, 0, 0.9929655, -0.11840397, 0, 0.11840397, 0.9929655, 0, -0.0637, -0.4871)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1135, -0.1145, -0.4871)
 
 [node name="fps_demo_arms" parent="." index="6" unique_id=1804116874]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.4, -0.05, 0.2)
@@ -60,10 +60,10 @@ bones/16/rotation = Quaternion(-0.3045925, -0.05045558, 0.029515147, 0.9506874)
 bones/17/position = Vector3(-0.000120482735, 0.08684498, 1.6066532e-06)
 bones/17/rotation = Quaternion(-2.804631e-09, -1.2023749e-08, 0.7071068, 0.7071068)
 bones/17/scale = Vector3(1, 1, 1)
-bones/18/position = Vector3(0.32028934, -0.4460239, -0.14859049)
-bones/19/rotation = Quaternion(0.4035583, 0.014910607, -0.69829535, 0.5910178)
-bones/20/rotation = Quaternion(0.09016423, 0.0005167248, -0.09747702, 0.99114496)
-bones/21/rotation = Quaternion(-0.13685933, -0.83179796, -0.22605854, 0.48813853)
+bones/18/position = Vector3(0.22, -0.3, 0.14)
+bones/19/rotation = Quaternion(0.249948, 0.11164, -0.567299, 0.776682)
+bones/20/rotation = Quaternion(0.40754, 0.062776, -0.487104, 0.76987)
+bones/21/rotation = Quaternion(0.031797, -0.858645, 0.005998, 0.511548)
 bones/22/position = Vector3(-0.025002424, 0.12888941, -0.021612726)
 bones/22/rotation = Quaternion(0.195297, 0.6414311, -0.16201265, 0.7240008)
 bones/23/rotation = Quaternion(0.5741797, -0.1672601, -0.029768644, 0.8009093)
@@ -80,6 +80,7 @@ bones/30/position = Vector3(0.0045043114, 0.056675944, 0.03962656)
 bones/30/rotation = Quaternion(0.46968603, 0.4977992, -0.14786386, 0.71395195)
 bones/31/rotation = Quaternion(-0.026139356, 0.029967034, -0.18505952, 0.98192245)
 bones/32/position = Vector3(0.000120500576, 0.08684495, 1.5982296e-06)
+bones/18/rotation = Quaternion(-0.500001, -0.499999, -0.499999, 0.500001)
 bones/32/scale = Vector3(1, 1, 1)
 
 [node name="Holder_R" parent="fps_demo_arms/Armature/Skeleton3D" index="0" unique_id=796952825]

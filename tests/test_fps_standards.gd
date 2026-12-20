@@ -22,6 +22,15 @@ func _check(condition: bool, message: String) -> void:
 	push_error("FAIL: %s" % message)
 
 
+func _stop_audio(node: Node) -> void:
+	if node is AudioStreamPlayer:
+		(node as AudioStreamPlayer).stop()
+	elif node is AudioStreamPlayer3D:
+		(node as AudioStreamPlayer3D).stop()
+	for child in node.get_children():
+		_stop_audio(child)
+
+
 func _run_tests() -> void:
 	_test_recoil()
 	_test_bloom()
@@ -32,8 +41,12 @@ func _run_tests() -> void:
 	_test_skeleton_pose_restore()
 	_test_barrel_falloff()
 	_test_weapon_selection()
+	_test_fire_modes()
 	_test_player_recoil_and_respawn()
 	await _test_audio()
+	await _test_knife_audio_and_hit()
+	await _test_enemy_attack_while_retreating()
+	await get_tree().create_timer(0.15).timeout
 	if failures == 0:
 		print("FPS_STANDARDS_TESTS_OK")
 	else:
@@ -224,7 +237,7 @@ func _test_weapon_selection() -> void:
 	var manager = WeaponsManagerScript.new()
 	var weapon_nodes: Array[Node3D] = []
 	var node_names := ["Knife", "Pistol", "AssualtRifle", "AssualtBurstRifle", "LMG"]
-	var expected_names := ["Knife", "Pistol", "Assault Rifle", "Assault Burst Rifle", "LMG"]
+	var expected_names := ["Knife", "Pistol", "Assault Rifle", "Burst Rifle", "LMG"]
 	for node_name in node_names:
 		var node := Node3D.new()
 		node.name = node_name
@@ -244,7 +257,7 @@ func _test_weapon_selection() -> void:
 	_check(manager.current_weapon_index == 0, "select_weapon keeps active slot on invalid or same slot")
 	_check(not manager.is_switching, "select_weapon same-slot no-op does not start switch")
 
-	var names := ["Knife", "Pistol", "Assault Rifle", "Assault Burst Rifle", "LMG"]
+	var names := ["Knife", "Pistol", "Assault Rifle", "Burst Rifle", "LMG"]
 	var selector_text: String = HudScript.format_weapon_selector(1, names)
 	var lines := selector_text.split("\n")
 	_check(lines.size() == 5, "weapon selector shows five slots")
@@ -256,6 +269,68 @@ func _test_weapon_selection() -> void:
 	manager.free()
 	for node in weapon_nodes:
 		node.free()
+
+
+func _test_fire_modes() -> void:
+	var m16 = load("res://weapons/assualt_rifle.tscn").instantiate()
+	var ak = load("res://weapons/assualt_burst.tscn").instantiate()
+	var lmg = load("res://weapons/lmg.tscn").instantiate()
+	var pistol = load("res://weapons/pistol.tscn").instantiate()
+	var knife = load("res://weapons/knife.tscn").instantiate()
+	for weapon in [m16, ak, lmg, pistol, knife]:
+		add_child(weapon)
+		weapon.can_fire = true
+		weapon.cooldown_timer.stop()
+
+	_check(m16.fire_mode == WeaponScript.FireMode.FULL_AUTO, "slot [3] Assault Rifle fires full-auto")
+	_check(ak.fire_mode == WeaponScript.FireMode.BURST and ak.burst_count == 3, "slot [4] Burst Rifle fires 3-round burst")
+	_check(lmg.fire_mode == WeaponScript.FireMode.FULL_AUTO, "LMG stays full-auto")
+	_check(pistol.fire_mode == WeaponScript.FireMode.SEMI_AUTO, "pistol stays semi-auto")
+	_check(knife.fire_mode == WeaponScript.FireMode.SEMI_AUTO, "knife stays manual")
+	_check(m16.uses_held_fire() and lmg.uses_held_fire() and ak.uses_held_fire(), "held-trigger weapons accept held input")
+	_check(not pistol.uses_held_fire() and not knife.uses_held_fire(), "semi/manual weapons ignore held input")
+
+	# M16: held trigger keeps firing after the initial press.
+	var m16_start: int = m16.current_mag
+	_check(m16.try_fire(true), "Assault Rifle first shot fires")
+	for i in range(2):
+		m16.cooldown_timer.stop()
+		m16.can_fire = true
+		_check(m16.try_fire(false), "Assault Rifle keeps firing while held (follow-up %d)" % (i + 2))
+	_check(m16.current_mag == m16_start - 3, "Assault Rifle full-auto consumes one round per shot")
+
+	# AK: exactly three rounds per trigger pull, then a release is required.
+	var ak_start: int = ak.current_mag
+	_check(ak.try_fire(true), "Burst Rifle first shot fires")
+	for i in range(2):
+		ak.cooldown_timer.stop()
+		ak.can_fire = true
+		_check(ak.try_fire(false), "Burst Rifle follow-up %d fires" % (i + 2))
+	_check(ak.current_mag == ak_start - 3, "Burst Rifle fires exactly three rounds")
+	ak.cooldown_timer.stop()
+	ak.can_fire = true
+	_check(not ak.try_fire(false), "Burst Rifle stops after three rounds while trigger is held")
+	_check(not ak.try_fire(true), "Burst Rifle does not restart until trigger is released")
+	ak.notify_trigger_released()
+	ak.can_fire = true
+	_check(ak.try_fire(true), "Burst Rifle can start a new burst after release")
+	_check(ak.current_mag == ak_start - 4, "new burst consumes from the next trigger pull")
+	# A quick tap must still deliver all three rounds even though the trigger is already up.
+	ak.notify_trigger_released()
+	_check(ak.is_burst_in_progress(), "released trigger keeps an in-flight burst queued")
+	for i in range(2):
+		ak.cooldown_timer.stop()
+		ak.can_fire = true
+		_check(ak.try_fire(false), "queued burst follow-up %d fires after an early release" % (i + 2))
+	_check(ak.current_mag == ak_start - 6, "short tap still spends three rounds")
+	_check(not ak.is_burst_in_progress(), "queued burst ends after third round")
+
+	for weapon in [m16, ak, lmg, pistol, knife]:
+		weapon.cooldown_timer.stop()
+		weapon.reload_timer.stop()
+		_stop_audio(weapon)
+		remove_child(weapon)
+		weapon.free()
 
 
 func _test_audio() -> void:
@@ -357,6 +432,7 @@ func _test_audio() -> void:
 			_check(weapon.current_mag == 3, "slot ammo persists across activate/deactivate: %s" % scene_path)
 
 		weapon.reload_timer.stop()
+		_stop_audio(weapon)
 		remove_child(weapon)
 		weapon.free()
 
@@ -411,8 +487,169 @@ func _test_switch_sfx() -> void:
 
 	if switch_player != null and switch_player.playing:
 		switch_player.stop()
+	_stop_audio(player)
 	if Global.player == player:
 		Global.player = null
 	remove_child(player)
 	player.free()
 	await get_tree().create_timer(0.1).timeout
+
+
+func _test_knife_audio_and_hit() -> void:
+	var knife = load("res://weapons/knife.tscn").instantiate()
+	var world := Node3D.new()
+	add_child(world)
+	world.add_child(knife)
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var wall_shape := CollisionShape3D.new()
+	var wall_box := BoxShape3D.new()
+	wall_box.size = Vector3(3.0, 4.0, 0.2)
+	wall_shape.shape = wall_box
+	body.add_child(wall_shape)
+	world.add_child(body)
+	body.position = Vector3(0.0, 1.5, -1.2)
+	var origin := Node3D.new()
+	world.add_child(origin)
+	var ray := RayCast3D.new()
+	ray.collision_mask = 1
+	ray.collide_with_bodies = true
+	ray.collide_with_areas = false
+	ray.target_position = Vector3(0.0, 0.0, -0.5)
+	origin.add_child(ray)
+	knife.weapon_ray_cast = ray
+	knife.ray_cast_origin = origin
+	await get_tree().physics_frame
+	await get_tree().process_frame
+
+	_check(knife.firing_streams.size() >= 2, "knife has two whoosh variants")
+	if knife.firing_streams.size() >= 2:
+		_check(knife.firing_streams[0].resource_path.ends_with("knife_whoosh.wav"), "knife swing uses light whoosh sample A")
+		_check(knife.firing_streams[1].resource_path.ends_with("knife_whoosh_b.wav"), "knife swing uses light whoosh sample B")
+	_check(knife._melee_impact_sfx != null, "knife impact cue wired")
+
+	# Empty air swing: whoosh only, never the metallic impact.
+	knife.can_fire = true
+	knife.cooldown_timer.stop()
+	knife.fire_weapon()
+	await get_tree().process_frame
+	var whoosh_playing := false
+	for voice in knife._firing_pool:
+		if voice != null and voice.playing:
+			whoosh_playing = true
+	_check(whoosh_playing, "empty knife swing plays whoosh")
+	_check(knife._melee_impact_sfx != null and not knife._melee_impact_sfx.playing, "empty knife swing stays silent on impact cue")
+
+	for voice in knife._firing_pool:
+		if voice != null:
+			voice.stop()
+	if knife._melee_impact_sfx != null:
+		knife._melee_impact_sfx.stop()
+	ray.target_position = Vector3(0.0, 0.0, -1.5)
+	await get_tree().physics_frame
+	await get_tree().process_frame
+	knife.can_fire = true
+	knife.cooldown_timer.stop()
+	knife.fire_weapon()
+	await get_tree().process_frame
+	_check(ray.is_colliding(), "knife test wall is in raycast reach")
+	_check(knife._melee_impact_sfx != null and knife._melee_impact_sfx.playing, "knife hitting wall plays impact cue")
+
+	knife.cooldown_timer.stop()
+	for voice in knife._firing_pool:
+		if voice != null:
+			voice.stop()
+	if knife._melee_impact_sfx != null:
+		knife._melee_impact_sfx.stop()
+	_stop_audio(world)
+	remove_child(world)
+	world.free()
+	await get_tree().process_frame
+
+
+func _test_enemy_attack_while_retreating() -> void:
+	var floor_body := StaticBody3D.new()
+	floor_body.collision_layer = 1
+	floor_body.collision_mask = 0
+	var floor_shape := CollisionShape3D.new()
+	var floor_box := BoxShape3D.new()
+	floor_box.size = Vector3(40.0, 0.2, 40.0)
+	floor_shape.shape = floor_box
+	floor_body.add_child(floor_shape)
+	add_child(floor_body)
+	floor_body.position = Vector3(0.0, -0.1, 0.0)
+
+	var player = (load("res://player/player.tscn") as PackedScene).instantiate()
+	player.set_physics_process(false)
+	add_child(player)
+	player.global_position = Vector3(0.0, 0.0, 0.0)
+	var hud = (load("res://common/hud/gameplay_hud.tscn") as PackedScene).instantiate()
+	add_child(hud)
+
+	var enemy = (load("res://enemies/undead.tscn") as PackedScene).instantiate()
+	enemy.set_physics_process(false)
+	add_child(enemy)
+	enemy.global_position = Vector3(0.0, 0.0, -1.5)
+	enemy.player = player
+	# Slow lunge lets the retreating player stretch the gap during the windup.
+	enemy.attack_lunge_speed = 2.0
+	await get_tree().physics_frame
+	await get_tree().process_frame
+
+	var start_health: float = player.current_health
+	var min_health: float = start_health
+	var saw_hit := false
+	var saw_overlay := false
+	var saw_claw := false
+	var saw_punch := false
+	var damage_control: Control = hud.get_node("Damage")
+	var overlay: ColorRect = damage_control.get_node("DamageOverlay")
+	var claw: TextureRect = damage_control.get_node("ClawRect")
+	var camera_pivot = player.camera_pivot
+	for i in range(110):
+		# Simulate the player walking straight backward at walk_speed (5 m/s).
+		player.global_position.z += 5.0 / 60.0
+		enemy._physics_process(1.0 / 60.0)
+		await get_tree().process_frame
+		if player.current_health < start_health:
+			saw_hit = true
+			min_health = player.current_health
+			if overlay.visible and overlay.modulate.a > 0.3:
+				saw_overlay = true
+			if claw.visible:
+				saw_claw = true
+			if camera_pivot.hurt_shake_time_left > 0.0:
+				saw_punch = true
+			break
+
+	_check(saw_hit, "enemy melee lands while player walks backward")
+	_check(min_health <= start_health - enemy.attack_damage + 0.01, "enemy melee deducts HP from the player")
+	_check(saw_overlay, "hurt vignette overlay activates on enemy hit")
+	_check(saw_claw, "hurt claw feedback activates on enemy hit")
+	_check(saw_punch, "camera punch activates on enemy hit")
+
+	if enemy.chase_timer:
+		enemy.chase_timer.stop()
+	if Global.player == player:
+		Global.player = null
+	for prop in ["selector_tween", "hitmarker_tween"]:
+		var hud_tween = hud.get(prop)
+		if hud_tween != null:
+			hud_tween.kill()
+	for prop in ["claw_tween", "damage_tween"]:
+		var damage_tween = damage_control.get(prop)
+		if damage_tween != null:
+			damage_tween.kill()
+	_stop_audio(enemy)
+	_stop_audio(hud)
+	_stop_audio(player)
+	remove_child(enemy)
+	enemy.free()
+	remove_child(hud)
+	hud.free()
+	remove_child(player)
+	player.free()
+	remove_child(floor_body)
+	floor_body.free()
+	await get_tree().process_frame

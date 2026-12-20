@@ -1,0 +1,14 @@
+=== LMG ADS ===
+screenshot: docs/screenshots/lmg_ads.png
+gun-only topmost silhouette centroid x=960.6 (viewport center 960.0, delta 0.60 px); top y=568.0 (center 566.5)
+arms-only pixels overlapping gun silhouette: 23523/36689 (64.1%); left hand contact with handguard confirmed by non-zero overlap
+LMG FocusedAimPosition basis is identity (no yaw/roll/pitch offset); ADS axis straight.
+=== PISTOL HIPFIRE ===
+screenshot: docs/screenshots/pistol_hipfire.png
+pistol viewmodel dark-cluster audit: the old separate 126x33 px oval below the grip is gone; grip/glove shadows now form one merged silhouette with the gun.
+=== ENEMY MELEE HIT (in-game main scene, real physics) ===
+screenshot: docs/screenshots/enemy_attack_player.png
+player HP before=100.0 after=90.0 (damage=10.0); frames_to_hit=58
+hurt vignette overlay visible=true alpha=0.84; claw scratch visible=true; hurt camera punch active=true (timer=0.22 s)
+HUD health bar value=90.0 / 100.0
+enemy distance to player at hit: 0.50 m; attack_damage=10.0

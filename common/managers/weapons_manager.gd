@@ -15,7 +15,7 @@ const WEAPON_DISPLAY_NAMES := {
 	"Knife": "Knife",
 	"Pistol": "Pistol",
 	"AssualtRifle": "Assault Rifle",
-	"AssualtBurstRifle": "Assault Burst Rifle",
+	"AssualtBurstRifle": "Burst Rifle",
 	"LMG": "LMG",
 }
 var current_weapon_index: int = 0
@@ -68,11 +68,13 @@ func _process(delta: float) -> void:
 	var target_basis = target_transform.basis
 	global_transform.basis = current_basis.slerp(target_basis, weight)
 	
-	# Continuous firing for automatic weapons (burst mode)
-	# Pass false to indicate this is NOT the initial press
-	if current_weapon and current_weapon.burst_mode and not is_switching and not Global.in_vehicle:
-		if Input.is_action_pressed("fire"):
+	# Held-trigger fire for full-auto and burst weapons.
+	if current_weapon and not is_switching and not Global.in_vehicle:
+		var burst_followup: bool = current_weapon.is_burst_in_progress()
+		if (Input.is_action_pressed("fire") and current_weapon.uses_held_fire()) or burst_followup:
 			current_weapon.try_fire(false)
+		if not Input.is_action_pressed("fire"):
+			current_weapon.notify_trigger_released()
 
 func _on_fire_input() -> void:
 	if is_switching or Global.in_vehicle:

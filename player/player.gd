@@ -264,6 +264,8 @@ func get_damage(damage: float, direction: Vector3, is_enemy_damage: bool = false
 	else:
 		velocity += direction * HIT_STAGGER
 	Global.player_health_changed.emit(-applied, current_health, MAX_HEALTH, is_enemy_damage)
+	if is_enemy_damage:
+		Global.camera_shake.emit()
 
 func _respawn() -> void:
 	global_transform = _spawn_transform

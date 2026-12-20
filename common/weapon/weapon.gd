@@ -17,7 +17,9 @@ extends Node3D
 @export var bullet_type: Bullets.AmmoType = Bullets.AmmoType.PISTOL
 @export var damage: float = 100.0
 @export var cooldown: float = 1.0 #cooldown between shots
-@export var burst_mode:bool = false
+enum FireMode { SEMI_AUTO, FULL_AUTO, BURST }
+@export var fire_mode: FireMode = FireMode.SEMI_AUTO
+@export var burst_count: int = 3
 @export var consume:int = 1 #bullet use per firing (shotguns > 1)
 @export var reload_required:bool = true
 @export var mag_capacity: int = 30
@@ -161,6 +163,8 @@ var shot_index: int = 0
 var last_shot_msec: int = -1
 var bloom: float = 0.0
 var last_bloom_msec: int = 0
+var _burst_shots_remaining: int = 0
+var _burst_needs_release: bool = false
 
 # References
 var main_camera: Camera3D
@@ -295,6 +299,8 @@ func activate(current_aim_mode: bool = false) -> void:
 	played_empty_sound_this_press = false
 	shot_index = 0
 	last_shot_msec = -1
+	_burst_shots_remaining = 0
+	_burst_needs_release = false
 	_reset_reload_cue_state(true)
 	
 	_reset_viewmodel_state()
@@ -325,6 +331,19 @@ func deactivate() -> void:
 	_reset_viewmodel_state()
 	_has_last_camera_basis = false
 	aim_blend = 0.0
+	_burst_shots_remaining = 0
+	_burst_needs_release = false
+
+func uses_held_fire() -> bool:
+	return fire_mode != FireMode.SEMI_AUTO
+
+func is_burst_in_progress() -> bool:
+	return fire_mode == FireMode.BURST and _burst_shots_remaining > 0
+
+func notify_trigger_released() -> void:
+	if not _burst_needs_release:
+		return
+	_burst_needs_release = false
 
 func try_fire(is_initial_press: bool = false) -> bool:
 	if not visible or Global.in_vehicle:
@@ -336,6 +355,11 @@ func try_fire(is_initial_press: bool = false) -> bool:
 		played_empty_sound_this_press = false
 	
 	if not can_fire or is_reloading:
+		return false
+	if is_initial_press and fire_mode == FireMode.BURST and _burst_shots_remaining <= 0 and not _burst_needs_release:
+		_burst_shots_remaining = burst_count
+		_burst_needs_release = true
+	if fire_mode == FireMode.BURST and _burst_shots_remaining <= 0:
 		return false
 	
 	# Melee weapons skip all ammo and reload checks
@@ -356,6 +380,8 @@ func try_fire(is_initial_press: bool = false) -> bool:
 				played_empty_sound_this_press = true
 			return false
 	
+	if fire_mode == FireMode.BURST:
+		_burst_shots_remaining -= 1
 	fire_weapon()
 	return true
 
@@ -405,6 +431,8 @@ func fire_weapon() -> void:
 			var collider = weapon_ray_cast.get_collider()
 			var hit_point = weapon_ray_cast.get_collision_point()
 			var hit_normal = weapon_ray_cast.get_collision_normal()
+			if is_melee_weapon and _melee_impact_sfx != null:
+				_melee_impact_sfx.play()
 			
 			# Bullet decal (ranged weapons only)
 			if not is_melee_weapon and bullet_decal:
@@ -422,8 +450,6 @@ func fire_weapon() -> void:
 			if collider and collider.has_method("get_damage"):
 				var direction = (hit_point - global_position).normalized()
 				collider.get_damage(damage, direction)
-				if is_melee_weapon and _melee_impact_sfx != null:
-					_melee_impact_sfx.play()
 				Global.hit_confirmed.emit(false)
 	
 	# Start cooldown
@@ -474,6 +500,7 @@ func start_reload() -> void:
 		return
 	
 	is_reloading = true
+	_burst_shots_remaining = 0
 
 	_reset_reload_cue_state(true)
 	_reload_started_empty = current_mag <= 0
