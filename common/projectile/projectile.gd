@@ -23,8 +23,8 @@ func _physics_process(delta: float) -> void:
 
 func bullet_impact() -> void:
 	var collider = ray_cast.get_collider()
-	if collider and                                           collider.has_method("get_damage"):
-		collider.get_damage(DAMAGE, Vector3.UP)
+	if collider and collider.has_method("get_damage"):
+		collider.get_damage(DAMAGE, -global_transform.basis.z.normalized())
 	
 	mesh.visible = false
 	decal.visible = true

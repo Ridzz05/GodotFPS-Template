@@ -29,8 +29,38 @@ extends Node3D
 @export var focused_aim_angle:float = 0.0
 @export var standard_aim_angle:float = 2.0
 
+@export_group("feel")
+@export var recoil_kick: Vector2 = Vector2(0.35, 0.45)
+@export var recoil_max_pitch: float = 4.0
+@export var recoil_reset_time: float = 0.35
+@export var spread_increment: float = 0.35
+@export var spread_max: float = 4.0
+@export var spread_decay: float = 6.0
+
 # Aim transition settings
 const AIM_TRANSITION_DURATION: float = 0.2
+const RECOIL_YAW_PATTERN := [0.6, -0.9, 0.45, -0.75, 0.3]
+const MUZZLE_FLASH_CAP: int = 16
+const BULLET_DECAL_CAP: int = 64
+
+static func recoil_step(index: int, kick: Vector2, max_pitch: float, aimed: bool) -> Vector2:
+	var scale := 0.65 if aimed else 1.0
+	var pitch := minf(kick.y * (1.0 + index * 0.2), max_pitch) * scale
+	var yaw := kick.x * float(RECOIL_YAW_PATTERN[index % RECOIL_YAW_PATTERN.size()]) * scale
+	return Vector2(yaw, pitch)
+
+static func next_bloom(current: float, increment: float, maximum: float) -> float:
+	return clampf(current + increment, 0.0, maximum)
+
+static func decayed_bloom(current: float, elapsed: float, decay_rate: float) -> float:
+	return maxf(0.0, current - decay_rate * maxf(elapsed, 0.0))
+
+static func prune_spawn_group(tree: SceneTree, group: StringName, max_count: int) -> void:
+	var nodes := tree.get_nodes_in_group(group)
+	while not nodes.is_empty() and nodes.size() >= max_count:
+		var node: Node = nodes.pop_front()
+		node.remove_from_group(group)
+		node.queue_free()
 
 @export_group("sfx")
 @export var firing_sfx:AudioStreamPlayer3D
@@ -54,6 +84,10 @@ var can_fire: bool = true
 var is_reloading: bool = false
 var current_mag: int = 0
 var played_empty_sound_this_press: bool = false
+var shot_index: int = 0
+var last_shot_msec: int = -1
+var bloom: float = 0.0
+var last_bloom_msec: int = 0
 
 # References
 var main_camera: Camera3D
@@ -75,6 +109,17 @@ func _ready() -> void:
 	
 	# Initialize magazine
 	current_mag = mag_capacity
+	_configure_sfx(firing_sfx, 80.0, 4)
+	_configure_sfx(reload_sfx, 20.0)
+	_configure_sfx(empty_mag_sfx, 20.0)
+
+func _configure_sfx(player: AudioStreamPlayer3D, max_dist: float, polyphony: int = 1) -> void:
+	if player == null:
+		return
+	if AudioServer.get_bus_index("SFX") >= 0:
+		player.bus = &"SFX"
+	player.max_distance = max_dist
+	player.max_polyphony = polyphony
 
 func initialize(camera: Camera3D, raycast: RayCast3D, raycast_origin: Node3D) -> void:
 	main_camera = camera
@@ -85,6 +130,9 @@ func activate(current_aim_mode: bool = false) -> void:
 	visible = true
 	can_fire = true
 	is_reloading = false
+	played_empty_sound_this_press = false
+	shot_index = 0
+	last_shot_msec = -1
 	
 	# Kill any lingering aim tween so the position snap below is never overridden
 	if aim_tween:
@@ -111,6 +159,10 @@ func deactivate() -> void:
 	visible = false
 
 func try_fire(is_initial_press: bool = false) -> bool:
+	if not visible or Global.in_vehicle:
+		return false
+	if Global.player and not Global.player.get("is_alive"):
+		return false
 	# Reset empty sound flag on initial press
 	if is_initial_press:
 		played_empty_sound_this_press = false
@@ -159,16 +211,18 @@ func fire_weapon() -> void:
 	
 	# Muzzle flash VFX (ranged weapons only)
 	if not is_melee_weapon and firing_vfx and muzzle_flash_position:
+		prune_spawn_group(get_tree(), &"muzzle_flash", MUZZLE_FLASH_CAP)
 		var muzzle_instance = firing_vfx.instantiate()
 		muzzle_flash_position.add_child(muzzle_instance)
 
 	# Perform raycast hit detection
 	if weapon_ray_cast and ray_cast_origin:
-		# Apply recoil/spread rotation
-		var recoil_angle = focused_aim_angle if is_aimed else standard_aim_angle
+		# Apply current spread: base angle plus decayed bloom
+		var spread_angle := focused_aim_angle if is_aimed else standard_aim_angle
+		spread_angle += _current_bloom()
 		ray_cast_origin.rotation_degrees = Vector3(
-			randf_range(-recoil_angle, recoil_angle),
-			randf_range(-recoil_angle, recoil_angle),
+			randf_range(-spread_angle, spread_angle),
+			randf_range(-spread_angle, spread_angle),
 			0
 		)
 		
@@ -184,6 +238,7 @@ func fire_weapon() -> void:
 			
 			# Bullet decal (ranged weapons only)
 			if not is_melee_weapon and bullet_decal:
+				prune_spawn_group(get_tree(), &"bullet_decal", BULLET_DECAL_CAP)
 				var decal_instance = bullet_decal.instantiate()
 				get_tree().root.add_child(decal_instance)
 				decal_instance.global_position = hit_point
@@ -197,16 +252,48 @@ func fire_weapon() -> void:
 			if collider and collider.has_method("get_damage"):
 				var direction = (hit_point - global_position).normalized()
 				collider.get_damage(damage, direction)
+				Global.hit_confirmed.emit(false)
 	
 	# Start cooldown
 	can_fire = false
 	cooldown_timer.start(cooldown)
 	
-	# Camera shake
-	Global.camera_shake.emit()
+	if not is_melee_weapon:
+		_apply_bloom()
+		_emit_recoil()
+		Global.camera_shake.emit()
+
+func _current_bloom() -> float:
+	var now := Time.get_ticks_msec()
+	var elapsed := float(now - last_bloom_msec) / 1000.0
+	bloom = decayed_bloom(bloom, elapsed, spread_decay)
+	last_bloom_msec = now
+	return bloom
+
+func _apply_bloom() -> void:
+	var now := Time.get_ticks_msec()
+	var elapsed := float(now - last_bloom_msec) / 1000.0
+	var increment := spread_increment * (0.5 if is_aimed else 1.0)
+	bloom = next_bloom(decayed_bloom(bloom, elapsed, spread_decay), increment, spread_max)
+	last_bloom_msec = now
+	Global.weapon_bloom_changed.emit(bloom)
+
+func _emit_recoil() -> void:
+	var now := Time.get_ticks_msec()
+	if last_shot_msec >= 0 and now - last_shot_msec <= int(recoil_reset_time * 1000.0):
+		shot_index += 1
+	else:
+		shot_index = 0
+	last_shot_msec = now
+	var kick := recoil_step(shot_index, recoil_kick, recoil_max_pitch, is_aimed)
+	Global.weapon_recoil.emit(kick)
 
 func start_reload() -> void:
-	if is_reloading or not reload_required:
+	if is_melee_weapon or is_reloading or not reload_required or current_mag >= mag_capacity:
+		return
+	if not visible or Global.in_vehicle:
+		return
+	if Global.player and not Global.player.get("is_alive"):
 		return
 	
 	# Check if we have ammo to reload

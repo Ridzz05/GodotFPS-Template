@@ -99,10 +99,12 @@ This *feature list* is not completed but I will update and migrate all descripti
 | Reload | R |
 | Previous / Next Weapon | Mouse Wheel Up / Down |
 | Interact / Use | F |
-| Exit / Menu | Esc |
+| Pause / Settings | Esc |
 | Vehicle Brake | Space *(when driving)* |
 
 Remap everything under **Project → Project Settings → Input Map**.
+
+Esc pauses the game and opens settings for mouse sensitivity, field of view, master volume, and camera shake. Changes apply immediately and save to `user://settings.cfg` on resume or window close.
 
 ---
 

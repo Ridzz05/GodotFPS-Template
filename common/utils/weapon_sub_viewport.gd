@@ -5,3 +5,4 @@ extends SubViewport
 
 func _process(_delta: float) -> void:
 	camera.global_transform = main_camera.global_transform
+	camera.fov = main_camera.fov

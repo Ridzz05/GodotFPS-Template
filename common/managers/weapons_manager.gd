@@ -43,29 +43,33 @@ func _setup_current_weapon() -> void:
 	# Activate current weapon (pistol) with current aim mode
 	current_weapon.activate(current_aim_mode)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	# Smoothly interpolate position and rotation to follow camera
 	var target_transform = main_camera.global_transform
+	var weight := 1.0 - exp(-follow_speed * delta)
 	
 	# Lerp position
-	global_position = global_position.lerp(target_transform.origin, follow_speed * _delta)
+	global_position = global_position.lerp(target_transform.origin, weight)
 	
 	# Slerp rotation (spherical linear interpolation for smooth rotation)
 	var current_basis = global_transform.basis
 	var target_basis = target_transform.basis
-	global_transform.basis = current_basis.slerp(target_basis, follow_speed * _delta)
+	global_transform.basis = current_basis.slerp(target_basis, weight)
 	
 	# Continuous firing for automatic weapons (burst mode)
 	# Pass false to indicate this is NOT the initial press
-	if Input.is_action_pressed("fire") and current_weapon.burst_mode:
-		current_weapon.try_fire(false)
+	if current_weapon and current_weapon.burst_mode and not is_switching and not Global.in_vehicle:
+		if Input.is_action_pressed("fire"):
+			current_weapon.try_fire(false)
 
 func _on_fire_input() -> void:
+	if is_switching or Global.in_vehicle:
+		return
 	# This is called on initial press, so pass true
 	current_weapon.try_fire(true)
 
 func _on_reload_input() -> void:
-	if current_weapon.is_melee_weapon:
+	if is_switching or Global.in_vehicle or current_weapon.is_melee_weapon:
 		return
 	current_weapon.start_reload()
 
@@ -78,13 +82,13 @@ func _on_aim_mode_changed(aim_mode: bool) -> void:
 
 # Weapon switching functions
 func switch_to_next_weapon() -> void:
-	if current_weapon.is_reloading:
+	if is_switching or Global.in_vehicle or current_weapon.is_reloading:
 		return
 	var next_index = (current_weapon_index + 1) % weapons_array.size()
 	switch_weapon(next_index)
 
 func switch_to_previous_weapon() -> void:
-	if current_weapon.is_reloading:
+	if is_switching or Global.in_vehicle or current_weapon.is_reloading:
 		return
 	var prev_index = (current_weapon_index - 1 + weapons_array.size()) % weapons_array.size()
 	switch_weapon(prev_index)

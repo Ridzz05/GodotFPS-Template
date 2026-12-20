@@ -76,8 +76,21 @@ func _ready() -> void:
 		col_bone.collision_layer = 2
 		col_bone.collision_mask = 2
 	
+	_configure_sfx(spawn_sfx)
+	_configure_sfx(idle_sfx)
+	_configure_sfx(alert_sfx)
+	_configure_sfx(hit_sfx)
+	_configure_sfx(attack_sfx)
+	_configure_sfx(death_sfx)
 	play_sfx(spawn_sfx)
 	play_vfx(spawn_vfx)
+
+func _configure_sfx(sfx: AudioStreamPlayer3D) -> void:
+	if sfx == null:
+		return
+	if AudioServer.get_bus_index("SFX") >= 0:
+		sfx.bus = &"SFX"
+	sfx.max_distance = 40.0
 
 func _physics_process(delta: float) -> void:
 	if not is_on_floor():
@@ -188,13 +201,15 @@ func _deal_damage():
 		player.get_damage(attack_damage,direction, true)
 
 
-func get_damage(damage:float,_direction:Vector3) -> void:
-	current_health -= damage
+func get_damage(damage: float, _direction: Vector3) -> void:
+	if not is_alive:
+		return
+	current_health = maxf(0.0, current_health - damage)
 	update_health_bar()
 	play_sfx(hit_sfx)
 	play_vfx(hit_vfx)
 	
-	if current_health <= 0:
+	if current_health <= 0.0:
 		is_alive = false
 		die()
 

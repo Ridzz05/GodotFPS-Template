@@ -3,8 +3,10 @@ extends Control
 @onready var enemies_label: Label = $EnemiesLabel
 @onready var bullets_label: Label = $BulletsLabel
 @onready var health_bar: ProgressBar = $HealthBar
+@onready var hitmarker: Label = $Hitmarker
 
 var weapons_manager = null
+var hitmarker_tween: Tween
 
 
 # Called when the node enters the scene tree for the first time.
@@ -12,6 +14,8 @@ func _ready() -> void:
 	Global.bullets_changed.connect(_on_bullets_changed)
 	Global.player_health_changed.connect(_on_player_health_changed)
 	Global.enemy_count_changed.connect(_on_enemy_count_changed)
+	Global.hit_confirmed.connect(_on_hit_confirmed)
+	hitmarker.modulate.a = 0.0
 	
 	# Get weapons manager from player
 	if Global.player:
@@ -45,6 +49,14 @@ func _on_bullets_changed() -> void:
 
 func _on_enemy_count_changed(count: int) -> void:
 	enemies_label.text = str("ENEMIES KILLED: ", count)
+
+
+func _on_hit_confirmed(_headshot: bool) -> void:
+	if hitmarker_tween:
+		hitmarker_tween.kill()
+	hitmarker.modulate.a = 1.0
+	hitmarker_tween = create_tween()
+	hitmarker_tween.tween_property(hitmarker, "modulate:a", 0.0, 0.2)
 
 
 func _on_player_health_changed(_health_change:float,current_health:float,max_health:float, _is_enemy_damage:bool) -> void:

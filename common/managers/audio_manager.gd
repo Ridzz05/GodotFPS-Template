@@ -14,6 +14,16 @@ func _ready() -> void:
 		ground_detect_ray_cast.enabled = true
 		ground_detect_ray_cast.target_position = Vector3(0, -1.5, 0)  # Cast downward
 		ground_detect_ray_cast.collision_mask = 1  # Adjust based on your collision layers
+	_configure_sfx(footstep_ground)
+	_configure_sfx(footstep_jump)
+	_configure_sfx(footstep_metal)
+
+func _configure_sfx(player: AudioStreamPlayer3D) -> void:
+	if player == null:
+		return
+	if AudioServer.get_bus_index("SFX") >= 0:
+		player.bus = &"SFX"
+	player.max_distance = 15.0
 
 
 func _physics_process(_delta: float) -> void:
@@ -43,7 +53,6 @@ func play_footstep(is_jump: bool) -> void:
 		if is_on_metal:
 			if footstep_metal and not footstep_metal.playing:
 				footstep_metal.play()
-				footstep_ground.play()
 		else:
 			if footstep_ground and not footstep_ground.playing:
 				footstep_ground.play()

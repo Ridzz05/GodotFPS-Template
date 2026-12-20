@@ -44,14 +44,19 @@ var _cam_pitch: float = 0.0
 func _ready() -> void:
 	camera.current = false
 	Global.activate_pressed.connect(_on_activate_pressed)
+	if engine_audio:
+		if AudioServer.get_bus_index("SFX") >= 0:
+			engine_audio.bus = &"SFX"
+		engine_audio.max_distance = 60.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_driving:
 		return
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-		_cam_yaw -= event.relative.x * camera_sensitivity
-		_cam_pitch -= event.relative.y * camera_sensitivity
+		var look_sensitivity := camera_sensitivity * Global.mouse_sensitivity
+		_cam_yaw -= event.screen_relative.x * look_sensitivity
+		_cam_pitch -= event.screen_relative.y * look_sensitivity
 		_cam_pitch = clamp(_cam_pitch, deg_to_rad(camera_pitch_min), deg_to_rad(camera_pitch_max))
 
 

@@ -7,6 +7,10 @@ animation_fire = "pistol_fire"
 animation_reload = "pistol_reload"
 cooldown = 0.25
 mag_capacity = 12
+recoil_kick = Vector2(0.2, 0.6)
+recoil_max_pitch = 3.0
+spread_increment = 0.45
+spread_max = 2.5
 
 [node name="StandardAimPosition" parent="." index="0" unique_id=643753700]
 transform = Transform3D(0.99999994, 0, 0, 0, 1, 0, 0, 0, 0.99999994, 0.15, -0.02, -0.1)

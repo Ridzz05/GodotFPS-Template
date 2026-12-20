@@ -13,6 +13,10 @@ mag_capacity = 40
 focused_aim_fov = 55.0
 focused_aim_angle = 1.0
 standard_aim_angle = 3.2
+recoil_kick = Vector2(0.45, 0.55)
+recoil_max_pitch = 6.0
+spread_increment = 0.3
+spread_max = 3.5
 
 [node name="StandardAimPosition" parent="." index="0" unique_id=643753700]
 transform = Transform3D(0.99999994, 0, 0, 0, 1, 0, 0, 0, 0.99999994, 0.25, -0.025, 0.15)
