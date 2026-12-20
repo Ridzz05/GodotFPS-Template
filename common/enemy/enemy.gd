@@ -35,17 +35,26 @@ var is_chasing:bool = false
 @export var hit_vfx:Node3D
 @export var death_vfx:Node3D
 
-
-
-
+const GRAVITY = -20.0
+const ATTACK_WINDUP: float = 0.45
+const ATTACK_COOLDOWN: float = 1.0
+const STRAFE_INTERVAL: float = 1.2
+const STRAFE_SPEED_FACTOR: float = 0.65
+# World walls are collision_layer 5 (layers 1 and 3); character RIDs are excluded below.
+const LOS_COLLISION_MASK: int = 5
+enum AttackPhase { READY, WINDUP, COOLDOWN }
 
 var state_machine:AnimationNodeStateMachinePlayback
 var current_state
 var previous_state
 
-const GRAVITY = -20.0
 var is_alive: bool = true
 var player = null
+var attack_phase: int = AttackPhase.READY
+var attack_timer: float = 0.0
+var strafe_direction: float = 1.0
+var strafe_timer: float = 0.0
+var _death_started: bool = false
 
 @onready var nav_agent: NavigationAgent3D = $NavigationAgent3D
 @onready var debug_label: Label3D = $DebugLabel
@@ -98,47 +107,63 @@ func _physics_process(delta: float) -> void:
 
 	if player == null:
 		player = Global.player
-	
-	if player == null or not is_alive:
+
+	if not is_alive:
 		return
 
-	# Determine current state
-	if not is_alive:
-		current_state = "dead"
+	if player != null and player.is_alive and _player_in_vision_range():
+		is_chasing = true
+		chase_timer.start(chase_time)
+
+	if player == null or not player.is_alive:
+		current_state = "idle"
+		is_chasing = false
 	elif _player_in_attack_range():
 		current_state = "attack"
 	elif _chasing_player():
 		current_state = "move"
 	else:
 		current_state = "idle"
-	
-	# Only update animation tree when state changes
+
 	if current_state != previous_state:
 		_change_state(current_state)
 		previous_state = current_state
-		
-	match state_machine.get_current_node():
+
+	match current_state:
 		"idle":
-			velocity = Vector3.ZERO
-		
-		"walk":
-			nav_agent.set_target_position(player.global_position)
-			var next_nav_point = nav_agent.get_next_path_position()
-			velocity = (next_nav_point - global_transform.origin).normalized() * move_speed
-			_look_at_target(next_nav_point, delta)
-			
-		
-		
+			velocity.x = 0.0
+			velocity.z = 0.0
+		"move":
+			var to_player: Vector3 = player.global_position - global_position
+			to_player.y = 0.0
+			if to_player.length_squared() > 0.0001 and to_player.length() > attack_range:
+				nav_agent.set_target_position(player.global_position)
+				var next_nav_point := nav_agent.get_next_path_position()
+				var to_next := next_nav_point - global_position
+				to_next.y = 0.0
+				if to_next.length_squared() > 0.0001:
+					to_next = to_next.normalized()
+					velocity.x = to_next.x * move_speed
+					velocity.z = to_next.z * move_speed
+					_look_at_target(next_nav_point, delta)
+			else:
+				velocity.x = 0.0
+				velocity.z = 0.0
 		"attack":
-			velocity = Vector3.ZERO
 			_look_at_target(player.global_position, delta)
-			
+			_update_attack(delta)
+			var lateral := _strafe_velocity(delta)
+			velocity.x = lateral.x
+			velocity.z = lateral.z
 		"dead":
-			pass
-	
+			velocity.x = 0.0
+			velocity.z = 0.0
+
 	move_and_slide()
 
 func _change_state(new_state: String) -> void:
+	if new_state != "attack":
+		attack_phase = AttackPhase.READY
 	# Reset all conditions
 	animation_tree.set("parameters/conditions/idle", false)
 	animation_tree.set("parameters/conditions/move", false)
@@ -156,9 +181,8 @@ func _change_state(new_state: String) -> void:
 			play_sfx(alert_sfx)
 			debug_label.text = "MOVE"
 		"attack":
-			play_sfx(attack_sfx)
-			play_vfx(attack_vfx)
 			animation_tree.set("parameters/conditions/attack", true)
+			attack_phase = AttackPhase.READY
 			debug_label.text = "ATTACK"
 		"dead":
 			animation_tree.set("parameters/conditions/dead", true)
@@ -178,31 +202,111 @@ func _look_at_target(target: Vector3, delta: float) -> void:
 
 
 func _player_in_attack_range() -> bool:
-	return global_position.distance_to(player.global_position) < attack_range
-
-
+	if player == null or not player.is_alive:
+		return false
+	if global_position.distance_to(player.global_position) > minf(attack_range, vision_range):
+		return false
+	return _has_line_of_sight()
 
 func _chasing_player() -> bool:
-	if _player_in_vision_range():
-		is_chasing = true
-		chase_timer.start(chase_time)
-	
-	return is_chasing
+	return is_chasing and player != null and player.is_alive
 
 func _player_in_vision_range() -> bool:
-	return global_position.distance_to(player.global_position) < vision_range
+	if player == null or not player.is_alive:
+		return false
+	if global_position.distance_to(player.global_position) > vision_range:
+		return false
+	return _has_line_of_sight()
+
+func _has_line_of_sight() -> bool:
+	if player == null:
+		return false
+	var from := global_position + Vector3.UP * 1.0
+	var to: Vector3 = player.global_position + Vector3.UP * 1.0
+	var query := PhysicsRayQueryParameters3D.create(from, to, LOS_COLLISION_MASK)
+	query.exclude = _los_exclude_rids()
+	query.collide_with_areas = false
+	query.collide_with_bodies = true
+	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+func _los_exclude_rids() -> Array[RID]:
+	var rids: Array[RID] = []
+	rids.append(get_rid())
+	if player is CollisionObject3D:
+		var player_rid: RID = player.get_rid()
+		if not rids.has(player_rid):
+			rids.append(player_rid)
+	for node in get_tree().get_nodes_in_group("character"):
+		if node is CollisionObject3D:
+			var rid: RID = node.get_rid()
+			if not rids.has(rid):
+				rids.append(rid)
+	for node in get_tree().get_nodes_in_group("player"):
+		if node is CollisionObject3D:
+			var rid: RID = node.get_rid()
+			if not rids.has(rid):
+				rids.append(rid)
+	return rids
+
+func _strafe_velocity(delta: float) -> Vector3:
+	strafe_timer -= delta
+	if strafe_timer <= 0.0:
+		strafe_timer = STRAFE_INTERVAL
+		strafe_direction = -strafe_direction
+
+	var to_player: Vector3 = player.global_position - global_position
+	to_player.y = 0.0
+	if to_player.length_squared() < 0.0001:
+		return Vector3.ZERO
+	var lateral: Vector3 = to_player.normalized().cross(Vector3.UP) * strafe_direction * move_speed * STRAFE_SPEED_FACTOR
+	if test_move(global_transform, lateral * 0.1):
+		strafe_direction = -strafe_direction
+		lateral = -lateral
+		if test_move(global_transform, lateral * 0.1):
+			return Vector3.ZERO
+	return lateral
+
+func _update_attack(delta: float) -> void:
+	if player == null or not player.is_alive:
+		attack_phase = AttackPhase.READY
+		return
+	match attack_phase:
+		AttackPhase.READY:
+			_start_attack_windup()
+		AttackPhase.WINDUP:
+			attack_timer -= delta
+			if attack_timer <= 0.0:
+				_deal_damage()
+				attack_phase = AttackPhase.COOLDOWN
+				attack_timer = ATTACK_COOLDOWN
+		AttackPhase.COOLDOWN:
+			attack_timer -= delta
+			if attack_timer <= 0.0:
+				if _player_in_attack_range():
+					_start_attack_windup()
+				else:
+					attack_phase = AttackPhase.READY
+
+func _start_attack_windup() -> void:
+	attack_phase = AttackPhase.WINDUP
+	attack_timer = ATTACK_WINDUP
+	play_sfx(attack_sfx)
+	play_vfx(attack_vfx)
 
 func _on_chase_timer_timeout() -> void:
 	is_chasing = false
 
 func _deal_damage():
-	if _player_in_attack_range():
-		var direction = global_position.direction_to(player.global_position)
-		player.get_damage(attack_damage,direction, true)
+	if not is_alive or player == null or not player.is_alive:
+		return
+	if not _player_in_attack_range():
+		return
+	var direction = global_position.direction_to(player.global_position)
+	player.get_damage(attack_damage, direction, true)
 
 
 func get_damage(damage: float, _direction: Vector3) -> void:
-	if not is_alive:
+	if not is_alive or _death_started:
 		return
 	current_health = maxf(0.0, current_health - damage)
 	update_health_bar()
@@ -218,7 +322,17 @@ func update_health_bar() -> void:
 	var health_mat := health_bar.get_active_material(0)
 	health_mat.uv1_offset.x = -((current_health/ max_health) - 1 ) / 2
 
-func die():
+func die() -> void:
+	if _death_started:
+		return
+	_death_started = true
+	is_chasing = false
+	if chase_timer:
+		chase_timer.stop()
+	current_state = "dead"
+	previous_state = "dead"
+	if animation_tree:
+		_change_state("dead")
 	Global.enemy_killed.emit()
 	
 	play_vfx(death_vfx)

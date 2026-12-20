@@ -8,6 +8,7 @@
 [ext_resource type="PackedScene" uid="uid://cqug4sakhqc7g" path="res://resources/undead/vfx/undead_death_vfx.tscn" id="6_7opnk"]
 [ext_resource type="Material" uid="uid://bsdboobwti4il" path="res://resources/materials/outline_flipped_normals_mat.material" id="7_n74rl"]
 [ext_resource type="Script" uid="uid://bgb77lkrggxol" path="res://common/enemy/enemy_bone_damage.gd" id="8_gi6wy"]
+[ext_resource type="AudioStream" uid="uid://ckms6aegy31py" path="res://resources/sfx/weapons/empty_click.wav" id="9_hit01"]
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ghbyu"]
 cull_mode = 2
@@ -1431,6 +1432,26 @@ _data = {
 &"walk": SubResource("Animation_uy1mh")
 }
 
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_hit01"]
+direction = Vector3(0, 1, 0)
+spread = 180.0
+initial_velocity_min = 1.0
+initial_velocity_max = 2.5
+gravity = Vector3(0, -4, 0)
+scale_min = 0.08
+scale_max = 0.16
+color = Color(1, 0.25, 0.1, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_hit01"]
+transparency = 1
+shading_mode = 0
+billboard_mode = 3
+albedo_color = Color(1, 0.25, 0.1, 1)
+
+[sub_resource type="QuadMesh" id="QuadMesh_hit01"]
+material = SubResource("StandardMaterial3D_hit01")
+size = Vector2(0.08, 0.08)
+
 [sub_resource type="AnimationNodeAnimation" id="AnimationNodeAnimation_35vvy"]
 animation = &"attack"
 
@@ -1514,7 +1535,7 @@ states/walk/position = Vector2(538.6667, 115.55555)
 transitions = ["Start", "get_up", SubResource("AnimationNodeStateMachineTransition_rxrql"), "get_up", "idle", SubResource("AnimationNodeStateMachineTransition_mp33g"), "idle", "walk", SubResource("AnimationNodeStateMachineTransition_hnkex"), "walk", "idle", SubResource("AnimationNodeStateMachineTransition_dtick"), "idle", "attack", SubResource("AnimationNodeStateMachineTransition_jq32j"), "walk", "attack", SubResource("AnimationNodeStateMachineTransition_rktn2"), "attack", "idle", SubResource("AnimationNodeStateMachineTransition_8nr48"), "get_up", "dead", SubResource("AnimationNodeStateMachineTransition_m2yhh"), "idle", "dead", SubResource("AnimationNodeStateMachineTransition_ghbyu"), "walk", "dead", SubResource("AnimationNodeStateMachineTransition_256ib"), "attack", "dead", SubResource("AnimationNodeStateMachineTransition_w6wd3")]
 graph_offset = Vector2(0, -26.404104)
 
-[node name="Undead" unique_id=888210699 node_paths=PackedStringArray("character_root", "animation_tree", "damage_body", "spawn_sfx", "alert_sfx", "attack_sfx", "death_sfx", "death_vfx") instance=ExtResource("1_10je5")]
+[node name="Undead" unique_id=888210699 node_paths=PackedStringArray("character_root", "animation_tree", "damage_body", "spawn_sfx", "alert_sfx", "hit_sfx", "attack_sfx", "death_sfx", "hit_vfx", "death_vfx") instance=ExtResource("1_10je5")]
 character_root = NodePath("character_undead")
 animation_tree = NodePath("character_undead/AnimationTree")
 damage_body = NodePath("character_undead/undead/Skeleton3D/PhysicalBoneSimulator3D")
@@ -1522,8 +1543,10 @@ move_speed = 2.0
 vision_range = 25.0
 spawn_sfx = NodePath("SFX/SpawnSFX")
 alert_sfx = NodePath("SFX/AlertSFX")
+hit_sfx = NodePath("SFX/HitSFX")
 attack_sfx = NodePath("SFX/AttackSFX")
 death_sfx = NodePath("SFX/DeathSFX")
+hit_vfx = NodePath("VFX/HitVFX")
 death_vfx = NodePath("VFX/DeathVFX")
 
 [node name="AttackSFX" type="AudioStreamPlayer3D" parent="SFX" index="0" unique_id=1425603294]
@@ -1542,7 +1565,21 @@ max_distance = 40.0
 stream = ExtResource("5_q8o25")
 max_distance = 40.0
 
+[node name="HitSFX" type="AudioStreamPlayer3D" parent="SFX" index="4" unique_id=1618208982]
+stream = ExtResource("9_hit01")
+max_distance = 40.0
+
 [node name="DeathVFX" parent="VFX" index="0" unique_id=1587782700 instance=ExtResource("6_7opnk")]
+
+[node name="HitVFX" type="GPUParticles3D" parent="VFX" index="1" unique_id=1587782701]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+emitting = false
+amount = 10
+lifetime = 0.3
+one_shot = true
+explosiveness = 1.0
+process_material = SubResource("ParticleProcessMaterial_hit01")
+draw_pass_1 = SubResource("QuadMesh_hit01")
 
 [node name="character_undead" type="Node3D" parent="." index="7" unique_id=1717666469]
 

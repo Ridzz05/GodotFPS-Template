@@ -55,6 +55,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.63359374, 0)
 shape = SubResource("CylinderShape3D_s34md")
 
 [node name="BlastRadius" type="Area3D" parent="." unique_id=735372212]
+collision_mask = 5
 monitorable = false
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="BlastRadius" unique_id=1908560695]

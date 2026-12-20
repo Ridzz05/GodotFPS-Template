@@ -449,4 +449,5 @@ draw_pass_1 = SubResource("ArrayMesh_llu4x")
 
 [node name="ExplosionSFX" type="AudioStreamPlayer3D" parent="." unique_id=636517030]
 stream = ExtResource("1_7vhbp")
-max_distance = 200.0
+bus = &"SFX"
+max_distance = 60.0
