@@ -8,8 +8,16 @@ extends Node3D
 @export var follow_speed: float = 60.0 
 
 # Weapon index for switching
-#INFO: AVAILABLE_WEAPONS - Pistol is index 0 (default starting weapon)
+#INFO: AVAILABLE_WEAPONS - Knife is index 0 (default starting weapon)
 @export var weapons_array: Array[Node3D] = []
+@export var switch_sfx: AudioStreamPlayer
+const WEAPON_DISPLAY_NAMES := {
+	"Knife": "Knife",
+	"Pistol": "Pistol",
+	"AssualtRifle": "Assault Rifle",
+	"AssualtBurstRifle": "Assault Burst Rifle",
+	"LMG": "LMG",
+}
 var current_weapon_index: int = 0
 var current_weapon: Node3D
 
@@ -21,15 +29,18 @@ var is_switching: bool = false
 var switch_tween: Tween
 
 func _ready() -> void:
-	# Start with pistol (index 0)
+	# Start with default weapon (index 0: Knife)
 	current_weapon_index = 0
 	_setup_current_weapon()
+	if switch_sfx != null and AudioServer.get_bus_index("SFX") >= 0:
+		switch_sfx.bus = &"SFX"
 	
 	# Connect to input signals
 	Global.fire_input.connect(_on_fire_input)
 	Global.reload_input.connect(_on_reload_input)
 	Global.weapon_switch_next.connect(switch_to_next_weapon)
 	Global.weapon_switch_prev.connect(switch_to_previous_weapon)
+	Global.weapon_select_requested.connect(select_weapon)
 	Global.aim_mode_changed.connect(_on_aim_mode_changed)
 
 func _setup_current_weapon() -> void:
@@ -40,8 +51,9 @@ func _setup_current_weapon() -> void:
 		weapon.initialize(main_camera, weapon_ray_cast, ray_cast_origin)
 		weapon.deactivate()
 	
-	# Activate current weapon (pistol) with current aim mode
+	# Activate current weapon with current aim mode
 	current_weapon.activate(current_aim_mode)
+	Global.weapon_selected.emit(current_weapon_index, get_weapon_display_name())
 
 func _process(delta: float) -> void:
 	# Smoothly interpolate position and rotation to follow camera
@@ -102,6 +114,8 @@ func switch_weapon(index: int) -> void:
 	# Kill any in-progress tween to prevent stale callbacks running
 	if switch_tween:
 		switch_tween.kill()
+	if switch_sfx:
+		switch_sfx.stop()
 	
 	# Deactivate ALL weapons immediately — prevents double-visibility on rapid scroll
 	for weapon in weapons_array:
@@ -122,7 +136,10 @@ func switch_weapon(index: int) -> void:
 	# Activate the new weapon at the lowest point of the animation
 	switch_tween.tween_callback(func():
 		current_weapon.activate(current_aim_mode)
+		if switch_sfx:
+			switch_sfx.play()
 		Global.bullets_changed.emit()
+		Global.weapon_selected.emit(current_weapon_index, get_weapon_display_name())
 	)
 	
 	# Rotate up to 10 degrees (0.2s)
@@ -144,3 +161,25 @@ func get_current_ammo() -> int:
 
 func get_max_ammo() -> int:
 	return current_weapon.get_max_ammo()
+
+
+func get_weapon_display_name(index: int = -1) -> String:
+	if index < 0:
+		index = current_weapon_index
+	if index < 0 or index >= weapons_array.size():
+		return ""
+	var weapon_node: Node = weapons_array[index]
+	if weapon_node == null:
+		return ""
+	var node_name := String(weapon_node.name)
+	return String(WEAPON_DISPLAY_NAMES.get(node_name, node_name))
+
+
+func select_weapon(index: int) -> void:
+	if index < 0 or index >= weapons_array.size():
+		return
+	if index == current_weapon_index and not is_switching:
+		return
+	if is_switching or Global.in_vehicle or (current_weapon and current_weapon.is_reloading):
+		return
+	switch_weapon(index)

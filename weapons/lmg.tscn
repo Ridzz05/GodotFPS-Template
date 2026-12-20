@@ -1,6 +1,8 @@
 [gd_scene format=3 uid="uid://54mnvp5mwdb2"]
 
 [ext_resource type="PackedScene" uid="uid://dtkna74y7fni" path="res://common/weapon/weapon_base.tscn" id="1_76etk"]
+[ext_resource type="AudioStream" uid="uid://p1iqf3cpa5rn" path="res://resources/sfx/weapons/shot_lmg.wav" id="2_lmg"]
+[ext_resource type="AudioStream" uid="uid://ckjbwidta7huo" path="res://resources/sfx/weapons/shot_lmg_b.wav" id="3_lmgb"]
 
 [node name="LMG" unique_id=1058031305 instance=ExtResource("1_76etk")]
 firing_distance = 100.0
@@ -11,6 +13,8 @@ damage = 60.0
 cooldown = 0.1
 burst_mode = true
 mag_capacity = 250
+firing_streams = Array[AudioStream]([ExtResource("2_lmg"), ExtResource("3_lmgb")])
+firing_volume_db = -3.5
 reload_time = 4.0
 focused_aim_angle = 1.5
 standard_aim_angle = 4.0

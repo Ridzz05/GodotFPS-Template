@@ -52,7 +52,11 @@ Checklist of FPS design and implementation standards used for this Godot 4.8 tem
 
 - `common/weapon/weapon.gd` rejects firing while hidden, in a vehicle, or dead; reload rejects melee, full magazines, vehicles, and dead players.
 - Muzzle flashes and decals are capped at 16 and 64 live nodes. Older group members are removed from the group and queued for deletion before spawning new ones.
+- Reload times are 1.5 s for pistol/rifles and 4.0 s for LMG; firing loudness is pistol 0.0 dB, rifle -1.5 dB, burst -2.0 dB, LMG -3.5 dB, knife -0.5 dB.
 - Weapon SFX use the `SFX` bus with 80 m firing and 20 m reload/empty distance; firing polyphony is 4.
+- Firing SFX are built in `_ready()` as an `AudioStreamRandomizer` from each scene's `firing_streams` variants (no immediate repeats, ~4% pitch variation, ±1.5 dB volume variation).
+- Reload cues are staged by progress: `mag_out` at start, `mag_in` at 30%, and `bolt` at 52% only when the magazine started empty; pitch stays in the 0.91–1.16 safe range.
+- `WeaponsManager` plays the switch SFX at the equip callback after `activate()`, not at key press; re-switching stops the previous cue. Each weapon owns `current_mag`, so slot ammo persists across switches.
 - `common/projectile/projectile.gd` passes travel direction (`-basis.z`) to damage instead of `Vector3.UP`.
 
 ### Enemies, vehicles, and audio
@@ -62,6 +66,7 @@ Checklist of FPS design and implementation standards used for this Godot 4.8 tem
 - `common/managers/audio_manager.gd` fixes metal footsteps playing ground audio at the same time and routes footsteps through SFX at 15 m.
 - `default_bus_layout.tres` defines `Master -> Music/SFX/UI`. Gameplay SFX only assign the SFX bus when it exists, so stripped scenes still run.
 - `common/managers/weapons_manager.gd` uses exponential follow weights, blocks automatic fire during switching, death, and vehicles, and blocks switching while already switching or reloading.
+- Weapon SFX credits and source provenance live in `docs/CREDITS.md`.
 
 ### UI, feedback, and accessibility
 
@@ -81,6 +86,7 @@ Checklist of FPS design and implementation standards used for this Godot 4.8 tem
 | Recoil | Random spread only; camera shake tween fought mouse pitch | Fixed | `common/weapon/weapon.gd`, `player/player.gd`, `common/utils/active_camera.gd` |
 | Feedback | No hitmarker; decals/muzzle flashes unbounded; damaged overlay raced timers | Fixed | `common/hud/`, `resources/vfx/`, `common/weapon/weapon.gd` |
 | Audio | No bus layout; duplicate metal footstep; no distance/polyphony budgets | Fixed | `default_bus_layout.tres`, managers/enemy/vehicle |
+| Weapon audio variety | Single firing sample per weapon; one generic reload sound; no switch cue | Fixed | `weapon.gd`, `weapon_base.tscn`, weapon scenes, `weapons_manager.gd`, `player.tscn` |
 | Settings/accessibility | No pause menu; no persisted sensitivity/FOV/volume/shake controls | Fixed | `common/autoloads/global.gd`, `common/hud/pause_menu.gd`, `common/managers/input_manager.gd` |
 | Combat guards | Firing/reload/switching allowed while dead, switching, or in vehicle | Fixed | weapon/input/weapon manager scripts |
 | Headshot hit confirmation | Hitmarker always non-headshot; no per-bone hit classification | Open (template scope) | `weapon.gd`, `hud.gd` |
@@ -98,4 +104,4 @@ godot --headless --path . --quit-after 120
 godot --headless --path . res://tests/test_fps_standards.tscn
 ```
 
-Automated assertions cover recoil math, bloom cap/decay, jump window logic, spawn-group pruning, settings clamps, and audio bus existence.
+Automated assertions cover recoil math, bloom cap/decay, jump window logic, spawn-group pruning, settings clamps, audio bus existence, weapon firing randomizer/variant/loudness setup, staged reload cues (bolt skipped on tactical reloads), reload timer/animation sync, slot ammo persistence, and switch SFX equip timing.

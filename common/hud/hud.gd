@@ -1,7 +1,10 @@
 extends Control
 
+const FALLBACK_WEAPON_NAMES: Array[String] = ["Knife", "Pistol", "Assault Rifle", "Assault Burst Rifle", "LMG"]
+
 @onready var enemies_label: Label = $EnemiesLabel
 @onready var bullets_label: Label = $BulletsLabel
+@onready var weapon_selector: Label = $WeaponSelector
 @onready var health_bar: ProgressBar = $HealthBar
 @onready var hitmarker: Label = $Hitmarker
 
@@ -12,21 +15,57 @@ var hitmarker_tween: Tween
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	Global.bullets_changed.connect(_on_bullets_changed)
+	Global.weapon_selected.connect(_on_weapon_selected)
 	Global.player_health_changed.connect(_on_player_health_changed)
 	Global.enemy_count_changed.connect(_on_enemy_count_changed)
 	Global.hit_confirmed.connect(_on_hit_confirmed)
 	hitmarker.modulate.a = 0.0
 	
 	# Get weapons manager from player
-	if Global.player:
-		weapons_manager = Global.player.get_node_or_null("WeaponsManager")
+	_resolve_weapons_manager()
 	
 	# Initial display updates
 	_on_bullets_changed()
 	_on_enemy_count_changed(Global.enemies_killed)
+	_refresh_weapon_selector()
+
+
+static func format_weapon_selector(active_index: int, weapon_names: Array) -> String:
+	var lines := PackedStringArray()
+	for i in range(weapon_names.size()):
+		var marker := ">" if i == active_index else " "
+		lines.append("%s [%d] %s" % [marker, i + 1, String(weapon_names[i])])
+	return "\n".join(lines)
+
+
+func _resolve_weapons_manager() -> void:
+	if weapons_manager or not Global.player:
+		return
+	weapons_manager = Global.player.get_node_or_null("WeaponsManager")
+
+
+func _refresh_weapon_selector(active_index: int = -1) -> void:
+	_resolve_weapons_manager()
+	if weapons_manager:
+		if active_index < 0:
+			active_index = weapons_manager.current_weapon_index
+		var names: Array = []
+		for i in range(weapons_manager.weapons_array.size()):
+			names.append(weapons_manager.get_weapon_display_name(i))
+		weapon_selector.text = format_weapon_selector(active_index, names)
+		return
+	weapon_selector.text = format_weapon_selector(maxi(active_index, 0), FALLBACK_WEAPON_NAMES)
+
+
+func _on_weapon_selected(index: int, _weapon_name: String) -> void:
+	_refresh_weapon_selector(index)
 
 
 func _on_bullets_changed() -> void:
+	var had_manager := weapons_manager != null
+	_resolve_weapons_manager()
+	if not had_manager and weapons_manager:
+		_refresh_weapon_selector()
 	if not weapons_manager or not weapons_manager.current_weapon:
 		bullets_label.text = "AMMO: --/--"
 		return

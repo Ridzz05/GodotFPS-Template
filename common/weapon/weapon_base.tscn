@@ -1,11 +1,14 @@
 [gd_scene format=4 uid="uid://dtkna74y7fni"]
 
 [ext_resource type="Script" uid="uid://bwbqeemdxb1yw" path="res://common/weapon/weapon.gd" id="1_56b04"]
-[ext_resource type="AudioStream" uid="uid://bit5bykf58l8p" path="res://resources/sfx/weapons/pistol.wav" id="2_3eb00"]
+[ext_resource type="AudioStream" uid="uid://ceo6dhkfnfqph" path="res://resources/sfx/weapons/shot_pistol.wav" id="2_3eb00"]
 [ext_resource type="PackedScene" uid="uid://4ps1gadiwdtg" path="res://resources/vfx/muzzle_flash/vfx_muzzle_1.tscn" id="2_anvg0"]
 [ext_resource type="PackedScene" uid="uid://oyk8o6a5s3rp" path="res://resources/vfx/bullet_decal.tscn" id="3_tf77g"]
-[ext_resource type="AudioStream" uid="uid://b45wfx1i0i7lv" path="res://resources/sfx/weapons/reload.wav" id="3_veb2i"]
-[ext_resource type="AudioStream" uid="uid://dufj8pnelaehr" path="res://resources/sfx/weapons/no_bullets.wav" id="4_tf77g"]
+[ext_resource type="AudioStream" uid="uid://chsgdf12dqkun" path="res://resources/sfx/weapons/reload_mag_out.wav" id="3_veb2i"]
+[ext_resource type="AudioStream" uid="uid://ckms6aegy31py" path="res://resources/sfx/weapons/empty_click.wav" id="4_tf77g"]
+[ext_resource type="AudioStream" uid="uid://d3vbgimym5cds" path="res://resources/sfx/weapons/shot_pistol_b.wav" id="5_pistolb"]
+[ext_resource type="AudioStream" uid="uid://imrgdfc210dv" path="res://resources/sfx/weapons/reload_mag_in.wav" id="6_magin"]
+[ext_resource type="AudioStream" uid="uid://cu53lc6thol48" path="res://resources/sfx/weapons/reload_bolt.wav" id="7_bolt"]
 [ext_resource type="PackedScene" uid="uid://bnkw33w13ruko" path="res://resources/player/fps_demo_arms.glb" id="7_tf77g"]
 [ext_resource type="Material" uid="uid://onk5amtjoel5" path="res://resources/materials/black_mat.material" id="8_s7o25"]
 
@@ -266,13 +269,16 @@ bind/32/name = &"Holder.L"
 bind/32/bone = -1
 bind/32/pose = Transform3D(1, 1.7763568e-15, -2.6846976e-17, 3.4742745e-10, -2.0959186e-08, -1.0000001, 8.847563e-09, 1, -4.428458e-12, 1.072849, 0.20220254, -0.004737806)
 
-[node name="Weapon" type="Node3D" unique_id=1058031305 node_paths=PackedStringArray("fps_arms_root", "animation_player", "firing_sfx", "reload_sfx", "empty_mag_sfx", "muzzle_flash_position")]
+[node name="Weapon" type="Node3D" unique_id=1058031305 node_paths=PackedStringArray("fps_arms_root", "animation_player", "firing_sfx", "mag_out_sfx", "mag_in_sfx", "bolt_sfx", "empty_mag_sfx", "muzzle_flash_position")]
 script = ExtResource("1_56b04")
 fps_arms_root = NodePath("fps_demo_arms")
 animation_player = NodePath("fps_demo_arms/AnimationPlayer")
 firing_sfx = NodePath("SFX/FiringSFX")
-reload_sfx = NodePath("SFX/ReloadSFX")
+mag_out_sfx = NodePath("SFX/MagOutSFX")
+mag_in_sfx = NodePath("SFX/MagInSFX")
+bolt_sfx = NodePath("SFX/BoltSFX")
 empty_mag_sfx = NodePath("SFX/EmptyMagSFX")
+firing_streams = Array[AudioStream]([ExtResource("2_3eb00"), ExtResource("5_pistolb")])
 firing_vfx = ExtResource("2_anvg0")
 muzzle_flash_position = NodePath("fps_demo_arms/MuzzleFlashPosition")
 bullet_decal = ExtResource("3_tf77g")
@@ -296,11 +302,18 @@ mesh = SubResource("SphereMesh_vohqy")
 [node name="SFX" type="Node3D" parent="." unique_id=881117929]
 
 [node name="FiringSFX" type="AudioStreamPlayer3D" parent="SFX" unique_id=1361007207]
-stream = ExtResource("2_3eb00")
 
-[node name="ReloadSFX" type="AudioStreamPlayer3D" parent="SFX" unique_id=709235378]
+[node name="MagOutSFX" type="AudioStreamPlayer3D" parent="SFX" unique_id=709235378]
 stream = ExtResource("3_veb2i")
 volume_db = -10.0
+
+[node name="MagInSFX" type="AudioStreamPlayer3D" parent="SFX" unique_id=209235378]
+stream = ExtResource("6_magin")
+volume_db = -10.0
+
+[node name="BoltSFX" type="AudioStreamPlayer3D" parent="SFX" unique_id=209235379]
+stream = ExtResource("7_bolt")
+volume_db = -8.0
 
 [node name="EmptyMagSFX" type="AudioStreamPlayer3D" parent="SFX" unique_id=1835014464]
 stream = ExtResource("4_tf77g")

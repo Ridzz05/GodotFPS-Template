@@ -1,6 +1,8 @@
 [gd_scene format=3 uid="uid://cwnp28v78he3g"]
 
 [ext_resource type="PackedScene" uid="uid://dtkna74y7fni" path="res://common/weapon/weapon_base.tscn" id="1_l61x2"]
+[ext_resource type="AudioStream" uid="uid://ctsmswa8jnsu" path="res://resources/sfx/weapons/shot_rifle.wav" id="2_rifle"]
+[ext_resource type="AudioStream" uid="uid://dkuru5exjus5w" path="res://resources/sfx/weapons/shot_rifle_b.wav" id="3_rifleb"]
 
 [node name="AssualtBurstRifle" unique_id=1058031305 instance=ExtResource("1_l61x2")]
 firing_distance = 60.0
@@ -10,6 +12,8 @@ bullet_type = 3
 cooldown = 0.1
 burst_mode = true
 mag_capacity = 40
+firing_streams = Array[AudioStream]([ExtResource("2_rifle"), ExtResource("3_rifleb")])
+firing_volume_db = -2.0
 focused_aim_fov = 55.0
 focused_aim_angle = 1.0
 standard_aim_angle = 3.2

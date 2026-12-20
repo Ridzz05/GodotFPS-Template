@@ -1,6 +1,8 @@
 [gd_scene format=3 uid="uid://c5cmenins5u2w"]
 
 [ext_resource type="PackedScene" uid="uid://dtkna74y7fni" path="res://common/weapon/weapon_base.tscn" id="1_yyc7w"]
+[ext_resource type="AudioStream" uid="uid://bdt7gxwsygwkf" path="res://resources/sfx/weapons/shot_knife.wav" id="2_knife"]
+[ext_resource type="AudioStream" uid="uid://bdj2mbt02rqwp" path="res://resources/sfx/weapons/shot_knife_b.wav" id="3_knifeb"]
 
 [node name="Knife" unique_id=1058031305 instance=ExtResource("1_yyc7w")]
 is_melee_weapon = true
@@ -9,6 +11,8 @@ animation_fire = "knife"
 animation_reload = ""
 bullet_type = 0
 mag_capacity = 1
+firing_streams = Array[AudioStream]([ExtResource("2_knife"), ExtResource("3_knifeb")])
+firing_volume_db = -0.5
 firing_vfx = null
 bullet_decal = null
 

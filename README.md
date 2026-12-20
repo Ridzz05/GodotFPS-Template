@@ -26,7 +26,7 @@ Includes player movement, aim-down-sights (ADS), a complete hitscan weapon syste
 - [Godot 4.6](https://godotengine.org/)
 - 3D assets + FPS arms animations by [bukkbeek](https://bukkbeek.github.io)
 - VFX from [EffectBlocks](https://bukkbeek.itch.io/effectblocks) by [bukkbeek](https://bukkbeek.github.io)
-- SFX from [Pixabay](https://pixabay.com/)
+- SFX from [Pixabay](https://pixabay.com/) (weapon provenance: [docs/CREDITS.md](docs/CREDITS.md))
 - Undead animations from [Mesh2Motion](https://mesh2motion.org/) library
 - Built with [Cursor](https://www.cursor.com/) 
 
@@ -71,7 +71,7 @@ This *feature list* is not completed but I will update and migrate all descripti
 | 5.2 | UI: Crosshair behaviors | `res://common/hud/crosshair.gd` | Basic | 0.1 |
 | 5.3 | UI: Damage display feedback | `res://common/hud/damage_display.gd` | Basic | 0.1 |
 | 6 | SFX| `res://resources/sfx/`, `res://player/sfx/` | Basic | 0.1 |
-| 6.1 | SFX: Weapon sounds (fire/reload/switch/empty) | `res://resources/sfx/weapons/` | Basic | 0.1 |
+| 6.1 | SFX: Weapon sounds (per-weapon firing variants, staged reload cues, switch/empty) | `res://resources/sfx/weapons/` | Complete | 0.1 |
 | 6.2 | SFX: Movement and interaction sounds | `res://player/sfx/`, `res://resources/sfx/door_open.wav.import` | Basic | 0.1 |
 | 6.3 | SFX: Enemy and other | `res://resources/undead/sfx/` | Basic | 0.1 |
 | 7 | VFX |Visual effects systems and assets  `res://resources/vfx/`, `res://resources/undead/vfx/` | Complete | 0.1 |
@@ -98,11 +98,14 @@ This *feature list* is not completed but I will update and migrate all descripti
 | Crouch | Ctrl |
 | Reload | R |
 | Previous / Next Weapon | Mouse Wheel Up / Down |
+| Direct Weapon Select | 1 – 5 (Knife, Pistol, Assault Rifle, Assault Burst Rifle, LMG) |
 | Interact / Use | F |
 | Pause / Settings | Esc |
 | Vehicle Brake | Space *(when driving)* |
 
 Remap everything under **Project → Project Settings → Input Map**.
+
+Weapons can also be chosen with keys 1–5 or the mouse wheel; the bottom-right HUD selector shows all five slots and marks the active weapon.
 
 Esc pauses the game and opens settings for mouse sensitivity, field of view, master volume, and camera shake. Changes apply immediately and save to `user://settings.cfg` on resume or window close.
 
@@ -153,7 +156,7 @@ Health is defined in script (`MAX_HEALTH`, `current_health`); adjust there for d
 | **Weapon settings** | `is_melee_weapon`, `is_projectile`, `firing_distance` |
 | **Bullets** | `bullet_type`, `damage`, `cooldown`, `burst_mode`, `consume`, `reload_required`, `mag_capacity`, `reload_time` |
 | **Gameplay connections** | `focused_aim_fov`, `focused_aim_angle`, `standard_aim_angle` |
-| **SFX / VFX** | Audio nodes, `firing_vfx`, `bullet_decal`, muzzle marker |
+| **SFX / VFX** | `firing_streams` variants, `firing_volume_db`, `mag_out_sfx`, `mag_in_sfx`, `bolt_sfx`, `empty_mag_sfx`, `firing_vfx`, `bullet_decal`, muzzle marker |
 
 ### Ammo Refill Pickup (`common/utils/ammo_refil.gd`)
 
@@ -213,6 +216,6 @@ But you are prohibited to resell any asset originating from this project includi
 | --- | --- |
 | [bukkbeek](https://bukkbeek.github.io) | Project author, 3D assets, FPS arm animations, VFX |
 | [EffectBlocks](https://bukkbeek.itch.io/effectblocks) | VFX library |
-| [Pixabay](https://pixabay.com/) | Sound effects |
+| [Pixabay](https://pixabay.com/) | Sound effects (per-file weapon credits: [docs/CREDITS.md](docs/CREDITS.md)) |
 | [Mesh2Motion](https://mesh2motion.org/) | Undead character animations |
 

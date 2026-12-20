@@ -13,6 +13,7 @@
 [ext_resource type="AudioStream" uid="uid://tohbwu7jgoab" path="res://player/sfx/footstep_ground.ogg" id="19_bjvpn"]
 [ext_resource type="AudioStream" uid="uid://drpdbxpt2fu6u" path="res://player/sfx/footstep_jump.wav" id="20_s7qer"]
 [ext_resource type="AudioStream" uid="uid://ol7ybyeu817g" path="res://player/sfx/footstep_metal.ogg" id="21_g4c7l"]
+[ext_resource type="AudioStream" uid="uid://7a4aacjl87xh" path="res://resources/sfx/weapons/switch_weapon.wav" id="22_switch"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_rkbax"]
 radius = 0.2
@@ -36,12 +37,13 @@ script = ExtResource("2_boad6")
 unique_name_in_owner = true
 cull_mask = 1048573
 
-[node name="WeaponsManager" type="Node3D" parent="." unique_id=1444023138 node_paths=PackedStringArray("weapons_array")]
+[node name="WeaponsManager" type="Node3D" parent="." unique_id=1444023138 node_paths=PackedStringArray("weapons_array", "switch_sfx")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.7, 0)
 physics_interpolation_mode = 2
 script = ExtResource("3_rgyib")
 follow_speed = 50.0
 weapons_array = [NodePath("Knife"), NodePath("Pistol"), NodePath("AssualtRifle"), NodePath("AssualtBurstRifle"), NodePath("LMG")]
+switch_sfx = NodePath("SwitchSFX")
 
 [node name="RayCastOrigin" type="Node3D" parent="WeaponsManager" unique_id=964028775]
 
@@ -58,6 +60,10 @@ collision_mask = 6
 [node name="AssualtBurstRifle" parent="WeaponsManager" unique_id=13097583 instance=ExtResource("6_2ieo8")]
 
 [node name="LMG" parent="WeaponsManager" unique_id=635718025 instance=ExtResource("7_ebec5")]
+
+[node name="SwitchSFX" type="AudioStreamPlayer" parent="WeaponsManager" unique_id=1911007207]
+stream = ExtResource("22_switch")
+bus = &"SFX"
 
 [node name="WeaponSubViewport" type="SubViewportContainer" parent="." unique_id=884807026]
 anchors_preset = 15

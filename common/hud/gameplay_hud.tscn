@@ -165,6 +165,25 @@ theme_override_font_sizes/font_size = 40
 text = "Bullets"
 horizontal_alignment = 2
 
+[node name="WeaponSelector" type="Label" parent="."]
+custom_minimum_size = Vector2(320, 0)
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -392.0
+offset_top = -300.0
+offset_right = -72.0
+offset_bottom = -121.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 24
+text = "> [1] Knife\n  [2] Pistol\n  [3] Assault Rifle\n  [4] Assault Burst Rifle\n  [5] LMG"
+horizontal_alignment = 2
+
 [node name="EnemiesLabel" type="Label" parent="." unique_id=875787018]
 custom_minimum_size = Vector2(120, 0)
 layout_mode = 1

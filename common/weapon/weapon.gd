@@ -37,11 +37,44 @@ extends Node3D
 @export var spread_max: float = 4.0
 @export var spread_decay: float = 6.0
 
-# Aim transition settings
-const AIM_TRANSITION_DURATION: float = 0.2
+# Viewmodel feel tuning
+const AIM_BLEND_RESPONSE: float = 14.0
+const AIM_MOTION_SCALE: float = 0.35
+const SWAY_LOOK_LAG_TIME: float = 0.03
+const SWAY_LOOK_POSITION_LAG_TIME: float = 0.004
+const SWAY_LOOK_MAX_ANGLE: float = 0.035
+const SWAY_LOOK_MAX_POSITION: float = 0.01
+const SWAY_LOOK_RESPONSE: float = 10.0
+const VIEW_BOB_PHASE_RATE: float = 1.8
+const VIEW_BOB_REFERENCE_SPEED: float = 5.0
+const VIEW_BOB_MAX_SPEED_SCALE: float = 1.5
+const VIEW_BOB_POSITION_AMP: float = 0.012
+const VIEW_BOB_VERTICAL_AMP: float = 0.008
+const VIEW_BOB_ROLL: float = 0.012
+const VIEW_BOB_RESPONSE: float = 10.0
+const EQUIP_DURATION: float = 0.24
+const EQUIP_POSITION_OFFSET: Vector3 = Vector3(0.0, -0.12, 0.05)
+const EQUIP_ROTATION_OFFSET: Vector3 = Vector3(-0.26, 0.0, 0.06)
+const RELOAD_POSE_RESPONSE: float = 9.0
+const RELOAD_POSITION_OFFSET: Vector3 = Vector3(0.0, -0.14, 0.02)
+const RELOAD_ROTATION_OFFSET: Vector3 = Vector3(-0.24, 0.07, -0.18)
+const VISUAL_RECOIL_DECAY: float = 14.0
+const VISUAL_RECOIL_AIM_SCALE: float = 0.55
+const VISUAL_RECOIL_POSITION_KICK: Vector3 = Vector3(0.0, 0.004, 0.018)
+const VISUAL_RECOIL_ROTATION_KICK: Vector3 = Vector3(0.022, 0.006, 0.008)
+const VISUAL_RECOIL_MAX_POSITION: Vector3 = Vector3(0.006, 0.012, 0.04)
+const VISUAL_RECOIL_MAX_ROTATION: Vector3 = Vector3(0.04, 0.015, 0.015)
+
 const RECOIL_YAW_PATTERN := [0.6, -0.9, 0.45, -0.75, 0.3]
 const MUZZLE_FLASH_CAP: int = 16
 const BULLET_DECAL_CAP: int = 64
+const FIRE_PITCH_VARIATION: float = 1.04
+const FIRE_VOLUME_VARIATION_DB: float = 1.5
+const RELOAD_CUE_PITCH_MAG_OUT: float = 1.0
+const RELOAD_CUE_PITCH_MAG_IN: float = 1.04
+const RELOAD_CUE_PITCH_BOLT: float = 0.95
+const RELOAD_MAG_IN_PROGRESS: float = 0.30
+const RELOAD_BOLT_PROGRESS: float = 0.52
 
 static func recoil_step(index: int, kick: Vector2, max_pitch: float, aimed: bool) -> Vector2:
 	var scale := 0.65 if aimed else 1.0
@@ -62,10 +95,43 @@ static func prune_spawn_group(tree: SceneTree, group: StringName, max_count: int
 		node.remove_from_group(group)
 		node.queue_free()
 
+static func smooth_scalar(current: float, target: float, elapsed: float, response: float) -> float:
+	if elapsed <= 0.0 or response <= 0.0:
+		return current
+	return lerpf(current, target, 1.0 - exp(-response * elapsed))
+
+static func smooth_vector(current: Vector3, target: Vector3, elapsed: float, response: float) -> Vector3:
+	if elapsed <= 0.0 or response <= 0.0:
+		return current
+	return current.lerp(target, 1.0 - exp(-response * elapsed))
+
+static func decayed_vector(current: Vector3, elapsed: float, decay_rate: float) -> Vector3:
+	return current * exp(-maxf(decay_rate, 0.0) * maxf(elapsed, 0.0))
+
+static func clamp_vector(value: Vector3, limit: Vector3) -> Vector3:
+	return Vector3(
+		clampf(value.x, -limit.x, limit.x),
+		clampf(value.y, -limit.y, limit.y),
+		clampf(value.z, -limit.z, limit.z)
+	)
+
+static func equip_offset_weight(elapsed: float, duration: float) -> float:
+	var remaining := 1.0 - clampf(elapsed / maxf(duration, 0.0001), 0.0, 1.0)
+	return remaining * remaining
+
+static func reload_animation_speed(clip_length: float, reload_duration: float) -> float:
+	if clip_length <= 0.0 or reload_duration <= 0.0:
+		return 1.0
+	return clip_length / reload_duration
+
 @export_group("sfx")
-@export var firing_sfx:AudioStreamPlayer3D
-@export var reload_sfx:AudioStreamPlayer3D
-@export var empty_mag_sfx:AudioStreamPlayer3D
+@export var firing_sfx: AudioStreamPlayer3D
+@export var firing_streams: Array[AudioStream] = []
+@export var firing_volume_db: float = 0.0
+@export var mag_out_sfx: AudioStreamPlayer3D
+@export var mag_in_sfx: AudioStreamPlayer3D
+@export var bolt_sfx: AudioStreamPlayer3D
+@export var empty_mag_sfx: AudioStreamPlayer3D
 
 @export_group("vfx")
 @export var firing_vfx:PackedScene
@@ -83,6 +149,10 @@ var is_aimed: bool = false
 var can_fire: bool = true
 var is_reloading: bool = false
 var current_mag: int = 0
+var _reload_started_empty: bool = false
+var _reload_sfx_elapsed: float = 0.0
+var _reload_mag_in_played: bool = false
+var _reload_bolt_played: bool = false
 var played_empty_sound_this_press: bool = false
 var shot_index: int = 0
 var last_shot_msec: int = -1
@@ -98,20 +168,42 @@ var ray_cast_origin: Node3D
 @onready var reload_timer: Timer = $ReloadTimer
 
 
-# Aim transition tween
-var aim_tween: Tween
+# Procedural viewmodel state
+var aim_blend: float = 0.0
+var _equip_elapsed: float = EQUIP_DURATION
+var _reload_pose_weight: float = 0.0
+var _visual_recoil_pos: Vector3 = Vector3.ZERO
+var _visual_recoil_rot: Vector3 = Vector3.ZERO
+var _visual_recoil_sign: float = 1.0
+var _sway_look_velocity: Vector3 = Vector3.ZERO
+var _bob_phase: float = 0.0
+var _bob_weight: float = 0.0
+var _last_camera_basis: Basis = Basis.IDENTITY
+var _has_last_camera_basis: bool = false
+var _skeleton: Skeleton3D
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	Global.aim_mode_changed.connect(_on_aim_mode_changed)
 	$TestCamera.visible = false
 	$TestTarget.visible = false
-	
+
 	# Initialize magazine
 	current_mag = mag_capacity
+
+	if fps_arms_root != null:
+		_skeleton = fps_arms_root.find_child("Skeleton3D", true, false) as Skeleton3D
+	if animation_player != null and not animation_player.animation_finished.is_connected(_on_animation_finished):
+		animation_player.animation_finished.connect(_on_animation_finished)
+	if not Global.player_dead.is_connected(_on_player_dead):
+		Global.player_dead.connect(_on_player_dead)
+
 	_configure_sfx(firing_sfx, 80.0, 4)
-	_configure_sfx(reload_sfx, 20.0)
+	_configure_sfx(mag_out_sfx, 20.0)
+	_configure_sfx(mag_in_sfx, 20.0)
+	_configure_sfx(bolt_sfx, 20.0)
 	_configure_sfx(empty_mag_sfx, 20.0)
+	_setup_firing_stream()
 
 func _configure_sfx(player: AudioStreamPlayer3D, max_dist: float, polyphony: int = 1) -> void:
 	if player == null:
@@ -121,10 +213,27 @@ func _configure_sfx(player: AudioStreamPlayer3D, max_dist: float, polyphony: int
 	player.max_distance = max_dist
 	player.max_polyphony = polyphony
 
+func _setup_firing_stream() -> void:
+	if firing_sfx == null or firing_streams.is_empty():
+		return
+	var randomizer := AudioStreamRandomizer.new()
+	randomizer.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+	randomizer.random_pitch = FIRE_PITCH_VARIATION
+	randomizer.random_volume_offset_db = FIRE_VOLUME_VARIATION_DB
+	var stream_index := 0
+	for stream in firing_streams:
+		if stream != null:
+			randomizer.add_stream(stream_index, stream)
+			stream_index += 1
+	if randomizer.streams_count > 0:
+		firing_sfx.stream = randomizer
+		firing_sfx.volume_db = firing_volume_db
+
 func initialize(camera: Camera3D, raycast: RayCast3D, raycast_origin: Node3D) -> void:
 	main_camera = camera
 	weapon_ray_cast = raycast
 	ray_cast_origin = raycast_origin
+	_has_last_camera_basis = false
 
 func activate(current_aim_mode: bool = false) -> void:
 	visible = true
@@ -133,11 +242,10 @@ func activate(current_aim_mode: bool = false) -> void:
 	played_empty_sound_this_press = false
 	shot_index = 0
 	last_shot_msec = -1
+	_reset_reload_cue_state(true)
 	
-	# Kill any lingering aim tween so the position snap below is never overridden
-	if aim_tween:
-		aim_tween.kill()
-		aim_tween = null
+	_reset_viewmodel_state()
+	_clear_animation_state()
 	
 	# Update raycast distance for this weapon
 	if weapon_ray_cast:
@@ -145,11 +253,13 @@ func activate(current_aim_mode: bool = false) -> void:
 	
 	# Snap to the correct aim position for this weapon
 	is_aimed = current_aim_mode
-	if fps_arms_root:
-		if is_aimed:
-			fps_arms_root.transform = focused_aim_position.transform
-		else:
-			fps_arms_root.transform = standard_aim_position.transform
+	aim_blend = 1.0 if is_aimed else 0.0
+	_equip_elapsed = 0.0
+	_has_last_camera_basis = false
+	if main_camera != null:
+		_last_camera_basis = main_camera.global_transform.basis.orthonormalized()
+		_has_last_camera_basis = true
+	_apply_viewmodel_transform()
 	
 	# Emit FOV only if weapon is activated while aiming
 	if is_aimed:
@@ -157,6 +267,11 @@ func activate(current_aim_mode: bool = false) -> void:
 
 func deactivate() -> void:
 	visible = false
+	_reset_reload_cue_state(true)
+	_clear_animation_state()
+	_reset_viewmodel_state()
+	_has_last_camera_basis = false
+	aim_blend = 0.0
 
 func try_fire(is_initial_press: bool = false) -> bool:
 	if not visible or Global.in_vehicle:
@@ -192,6 +307,8 @@ func try_fire(is_initial_press: bool = false) -> bool:
 	return true
 
 func fire_weapon() -> void:
+	if is_reloading:
+		return
 	# Consume ammo from magazine or inventory (melee skips this entirely)
 	if not is_melee_weapon:
 		if reload_required:
@@ -202,8 +319,8 @@ func fire_weapon() -> void:
 		Global.bullets_changed.emit()
 	
 	# Play fire animation
-	if animation_player and animation_fire:
-		animation_player.play(animation_fire)
+	_play_fire_animation()
+	_trigger_visual_recoil()
 	
 	# Play fire SFX
 	if firing_sfx:
@@ -302,23 +419,53 @@ func start_reload() -> void:
 		return
 	
 	is_reloading = true
-	
+
+	_reset_reload_cue_state(true)
+	_reload_started_empty = current_mag <= 0
+
 	# Play reload animation
-	if animation_player and animation_reload:
-		animation_player.play(animation_reload)
-	
-	# Play reload SFX
-	if reload_sfx:
-		reload_sfx.play()
-	
+	_play_reload_animation()
+
+	# Play reload SFX (magazine out)
+	_play_reload_cue(mag_out_sfx, RELOAD_CUE_PITCH_MAG_OUT)
+
 	# Start reload timer
 	reload_timer.start(reload_time)
+
+func _update_reload_sfx(delta: float) -> void:
+	if not is_reloading:
+		return
+	_reload_sfx_elapsed += maxf(delta, 0.0)
+	var progress := clampf(_reload_sfx_elapsed / maxf(reload_time, 0.0001), 0.0, 1.0)
+	if not _reload_mag_in_played and progress >= RELOAD_MAG_IN_PROGRESS:
+		_reload_mag_in_played = true
+		_play_reload_cue(mag_in_sfx, RELOAD_CUE_PITCH_MAG_IN)
+	if _reload_started_empty and not _reload_bolt_played and progress >= RELOAD_BOLT_PROGRESS:
+		_reload_bolt_played = true
+		_play_reload_cue(bolt_sfx, RELOAD_CUE_PITCH_BOLT)
+
+func _play_reload_cue(player: AudioStreamPlayer3D, pitch: float) -> void:
+	if player == null:
+		return
+	player.pitch_scale = pitch
+	player.play()
+
+func _reset_reload_cue_state(stop_players: bool = false) -> void:
+	_reload_started_empty = false
+	_reload_sfx_elapsed = 0.0
+	_reload_mag_in_played = false
+	_reload_bolt_played = false
+	if stop_players:
+		for player in [mag_out_sfx, mag_in_sfx, bolt_sfx]:
+			if player != null:
+				player.stop()
 
 func _on_cooldown_timer_timeout() -> void:
 	can_fire = true
 
 func _on_reload_timer_timeout() -> void:
 	is_reloading = false
+	_clear_animation_state()
 	
 	# Calculate ammo needed
 	var ammo_needed = mag_capacity - current_mag
@@ -333,6 +480,7 @@ func _on_reload_timer_timeout() -> void:
 		current_mag += ammo_to_load
 	
 	Global.bullets_changed.emit()
+	_reset_reload_cue_state(false)
 
 func get_current_mag() -> int:
 	if is_melee_weapon:
@@ -356,23 +504,146 @@ func _on_aim_mode_changed(aim_mode:bool) -> void:
 	
 	is_aimed = aim_mode
 	
-	# Kill any existing aim tween to prevent conflicts
-	if aim_tween:
-		aim_tween.kill()
-	
-	if fps_arms_root:
-		# Create a new tween for smooth transition
-		aim_tween = create_tween()
-		aim_tween.set_parallel(true)
-		aim_tween.set_ease(Tween.EASE_IN_OUT)
-		aim_tween.set_trans(Tween.TRANS_CUBIC)
-		
-		# Tween to the target position
-		var target_transform = focused_aim_position.transform if aim_mode else standard_aim_position.transform
-		aim_tween.tween_property(fps_arms_root, "transform", target_transform, AIM_TRANSITION_DURATION)
-	
 	# Emit FOV change only when entering aim mode
 	if aim_mode:
 		Global.active_camera_fov_changed.emit(focused_aim_fov)
 		if Global.debug_mode:
 			print("AIM MODE: ", aim_mode, " - Weapon: ", name, " - FOV: ", focused_aim_fov)
+
+func _process(delta: float) -> void:
+	if not visible:
+		return
+	if is_reloading:
+		_update_reload_sfx(delta)
+	if fps_arms_root == null or standard_aim_position == null or focused_aim_position == null:
+		return
+	_update_viewmodel(delta)
+
+func _update_viewmodel(delta: float) -> void:
+	var dt := maxf(delta, 0.0)
+	if dt <= 0.0:
+		_apply_viewmodel_transform()
+		return
+
+	aim_blend = smooth_scalar(aim_blend, 1.0 if is_aimed else 0.0, dt, AIM_BLEND_RESPONSE)
+	_equip_elapsed = minf(_equip_elapsed + dt, EQUIP_DURATION)
+	_visual_recoil_pos = decayed_vector(_visual_recoil_pos, dt, VISUAL_RECOIL_DECAY)
+	_visual_recoil_rot = decayed_vector(_visual_recoil_rot, dt, VISUAL_RECOIL_DECAY)
+
+	var suppressed := Global.in_vehicle or _is_player_dead()
+	var motion_scale := 0.0 if (suppressed or is_reloading) else lerpf(1.0, AIM_MOTION_SCALE, clampf(aim_blend, 0.0, 1.0))
+	_reload_pose_weight = smooth_scalar(_reload_pose_weight, 1.0 if (is_reloading and not suppressed) else 0.0, dt, RELOAD_POSE_RESPONSE)
+
+	var look_velocity := Vector3.ZERO
+	if main_camera != null:
+		var cam_basis := main_camera.global_transform.basis.orthonormalized()
+		if _has_last_camera_basis:
+			var relative := _last_camera_basis.inverse() * cam_basis
+			var look_euler := relative.get_euler()
+			look_velocity = Vector3(look_euler.x, look_euler.y, 0.0) / dt
+		_last_camera_basis = cam_basis
+		_has_last_camera_basis = true
+
+	_sway_look_velocity = smooth_vector(_sway_look_velocity, look_velocity * motion_scale, dt, SWAY_LOOK_RESPONSE)
+	var sway_pos := Vector3(
+		clampf(_sway_look_velocity.y * SWAY_LOOK_POSITION_LAG_TIME, -SWAY_LOOK_MAX_POSITION, SWAY_LOOK_MAX_POSITION),
+		clampf(-_sway_look_velocity.x * SWAY_LOOK_POSITION_LAG_TIME, -SWAY_LOOK_MAX_POSITION, SWAY_LOOK_MAX_POSITION),
+		0.0
+	)
+	var sway_rot := Vector3(
+		clampf(-_sway_look_velocity.x * SWAY_LOOK_LAG_TIME, -SWAY_LOOK_MAX_ANGLE, SWAY_LOOK_MAX_ANGLE),
+		clampf(-_sway_look_velocity.y * SWAY_LOOK_LAG_TIME, -SWAY_LOOK_MAX_ANGLE, SWAY_LOOK_MAX_ANGLE),
+		0.0
+	)
+
+	var horizontal_speed := 0.0
+	if Global.player != null:
+		var player_velocity: Vector3 = Global.player.velocity
+		horizontal_speed = Vector2(player_velocity.x, player_velocity.z).length()
+	var speed_scale := clampf(horizontal_speed / VIEW_BOB_REFERENCE_SPEED, 0.0, VIEW_BOB_MAX_SPEED_SCALE)
+	_bob_weight = smooth_scalar(_bob_weight, speed_scale * motion_scale, dt, VIEW_BOB_RESPONSE)
+	_bob_phase = fposmod(_bob_phase + horizontal_speed * VIEW_BOB_PHASE_RATE * dt, TAU * 2.0)
+	var bob_pos := Vector3(
+		sin(_bob_phase) * VIEW_BOB_POSITION_AMP * _bob_weight,
+		sin(_bob_phase * 2.0) * VIEW_BOB_VERTICAL_AMP * _bob_weight,
+		0.0
+	)
+	var bob_rot := Vector3(0.0, 0.0, sin(_bob_phase) * VIEW_BOB_ROLL * _bob_weight)
+
+	var equip_weight := equip_offset_weight(_equip_elapsed, EQUIP_DURATION)
+	var pos_offset := EQUIP_POSITION_OFFSET * equip_weight
+	pos_offset += RELOAD_POSITION_OFFSET * _reload_pose_weight
+	pos_offset += _visual_recoil_pos + sway_pos + bob_pos
+	var rot_offset := EQUIP_ROTATION_OFFSET * equip_weight
+	rot_offset += RELOAD_ROTATION_OFFSET * _reload_pose_weight
+	rot_offset += _visual_recoil_rot + sway_rot + bob_rot
+	_apply_viewmodel_transform(pos_offset, rot_offset)
+
+func _apply_viewmodel_transform(pos_offset: Vector3 = Vector3.ZERO, rot_offset: Vector3 = Vector3.ZERO) -> void:
+	if fps_arms_root == null or standard_aim_position == null or focused_aim_position == null:
+		return
+	var base := standard_aim_position.transform.interpolate_with(
+		focused_aim_position.transform, clampf(aim_blend, 0.0, 1.0)
+	)
+	base.origin += pos_offset
+	base.basis = base.basis * Basis.from_euler(rot_offset)
+	fps_arms_root.transform = base
+
+func _trigger_visual_recoil() -> void:
+	_visual_recoil_sign = -_visual_recoil_sign
+	var recoil_scale := lerpf(1.0, VISUAL_RECOIL_AIM_SCALE, clampf(aim_blend, 0.0, 1.0))
+	var pos_kick := VISUAL_RECOIL_POSITION_KICK * recoil_scale
+	var rot_kick := Vector3(
+		VISUAL_RECOIL_ROTATION_KICK.x,
+		VISUAL_RECOIL_ROTATION_KICK.y * _visual_recoil_sign,
+		VISUAL_RECOIL_ROTATION_KICK.z * _visual_recoil_sign
+	) * recoil_scale
+	_visual_recoil_pos = clamp_vector(_visual_recoil_pos + pos_kick, VISUAL_RECOIL_MAX_POSITION)
+	_visual_recoil_rot = clamp_vector(_visual_recoil_rot + rot_kick, VISUAL_RECOIL_MAX_ROTATION)
+
+func _is_player_dead() -> bool:
+	return Global.player != null and not Global.player.get("is_alive")
+
+func _reset_viewmodel_state() -> void:
+	_equip_elapsed = EQUIP_DURATION
+	_reload_pose_weight = 0.0
+	_visual_recoil_pos = Vector3.ZERO
+	_visual_recoil_rot = Vector3.ZERO
+	_visual_recoil_sign = 1.0
+	_sway_look_velocity = Vector3.ZERO
+	_bob_phase = 0.0
+	_bob_weight = 0.0
+
+func _clear_animation_state() -> void:
+	if animation_player != null:
+		animation_player.stop()
+	_reset_skeleton_pose()
+
+func _reset_skeleton_pose() -> void:
+	if _skeleton != null:
+		_skeleton.reset_bone_poses()
+
+func _on_animation_finished(anim_name: StringName) -> void:
+	if anim_name == StringName(animation_fire) or anim_name == StringName(animation_reload):
+		_reset_skeleton_pose()
+
+func _on_player_dead() -> void:
+	_reset_reload_cue_state(true)
+	_clear_animation_state()
+	_reload_pose_weight = 0.0
+	_sway_look_velocity = Vector3.ZERO
+	_bob_weight = 0.0
+
+func _play_fire_animation() -> void:
+	if animation_player == null or animation_fire.is_empty() or not animation_player.has_animation(animation_fire):
+		return
+	animation_player.stop()
+	animation_player.play(animation_fire)
+
+func _play_reload_animation() -> void:
+	if animation_player == null or animation_reload.is_empty() or not animation_player.has_animation(animation_reload):
+		return
+	var clip := animation_player.get_animation(animation_reload)
+	var clip_length := clip.length if clip != null else 0.0
+	animation_player.stop()
+	animation_player.play(animation_reload, 0.0, reload_animation_speed(clip_length, reload_time))

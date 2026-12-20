@@ -54,6 +54,12 @@ signal weapon_switch_next
 signal weapon_switch_prev
 
 @warning_ignore("unused_signal")
+signal weapon_select_requested(index: int)
+
+@warning_ignore("unused_signal")
+signal weapon_selected(index: int, weapon_name: String)
+
+@warning_ignore("unused_signal")
 signal bullets_changed
 
 @warning_ignore("unused_signal")
