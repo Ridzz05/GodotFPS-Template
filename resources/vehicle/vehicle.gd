@@ -176,11 +176,11 @@ func _update_engine_audio() -> void:
 
 
 func _update_outline() -> void:
-	var show := player_in_range and not is_driving
+	var outline_visible := player_in_range and not is_driving
 	if vehicle_outline_mesh:
-		vehicle_outline_mesh.visible = show
+		vehicle_outline_mesh.visible = outline_visible
 	if door_outline_mesh:
-		door_outline_mesh.visible = show
+		door_outline_mesh.visible = outline_visible
 
 
 func _on_door_area_3d_body_entered(body: Node3D) -> void:

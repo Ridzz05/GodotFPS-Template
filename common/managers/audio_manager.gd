@@ -18,12 +18,12 @@ func _ready() -> void:
 	_configure_sfx(footstep_jump)
 	_configure_sfx(footstep_metal)
 
-func _configure_sfx(player: AudioStreamPlayer3D) -> void:
-	if player == null:
+func _configure_sfx(sfx_player: AudioStreamPlayer3D) -> void:
+	if sfx_player == null:
 		return
 	if AudioServer.get_bus_index("SFX") >= 0:
-		player.bus = &"SFX"
-	player.max_distance = 15.0
+		sfx_player.bus = &"SFX"
+	sfx_player.max_distance = 15.0
 
 
 func _physics_process(_delta: float) -> void:

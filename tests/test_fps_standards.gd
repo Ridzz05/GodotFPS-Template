@@ -4,6 +4,7 @@ const WeaponScript := preload("res://common/weapon/weapon.gd")
 const PlayerScript := preload("res://player/player.gd")
 const WeaponsManagerScript := preload("res://common/managers/weapons_manager.gd")
 const HudScript := preload("res://common/hud/hud.gd")
+const BarrelScript := preload("res://world/interactive_items/exploding_barrel.gd")
 
 var failures: int = 0
 
@@ -27,7 +28,11 @@ func _run_tests() -> void:
 	_test_jump_window()
 	_test_spawn_pruning()
 	_test_settings_and_buses()
+	_test_hud_and_ammo()
+	_test_skeleton_pose_restore()
+	_test_barrel_falloff()
 	_test_weapon_selection()
+	_test_player_recoil_and_respawn()
 	await _test_audio()
 	if failures == 0:
 		print("FPS_STANDARDS_TESTS_OK")
@@ -120,6 +125,90 @@ func _test_settings_and_buses() -> void:
 	_check(is_equal_approx(AudioServer.get_bus_volume_db(0), linear_to_db(0.5)), "master volume maps through linear_to_db")
 
 
+func _test_hud_and_ammo() -> void:
+	_check(HudScript.format_ammo(true, -1, -1) == "MELEE", "melee HUD hides ammo counts")
+	_check(HudScript.format_ammo(false, 100, 200) == "AMMO: 100/200", "ranged HUD shows mag and reserve")
+	_check(HudScript.format_ammo(false, 40, -1) == "AMMO: 40/∞", "infinite reserve HUD format preserved")
+	var bullets = get_node_or_null("/root/Bullets")
+	_check(bullets != null, "Bullets autoload exists")
+	if bullets != null:
+		var lmg_ammo: Dictionary = bullets.ammo_inventory.get(5, {})
+		_check(lmg_ammo.get("current", 0) == 200 and lmg_ammo.get("max", 0) == 400, "LMG reserve inventory sensible")
+
+
+func _test_skeleton_pose_restore() -> void:
+	for scene_path in ["res://weapons/lmg.tscn", "res://weapons/assualt_burst.tscn"]:
+		var weapon = load(scene_path).instantiate()
+		add_child(weapon)
+		var skel: Skeleton3D = weapon._skeleton
+		_check(skel != null, "skeleton available: %s" % scene_path)
+		if skel != null:
+			var expected_pos := skel.get_bone_pose_position(32)
+			var expected_rot := skel.get_bone_pose_rotation(32)
+			var expected_scale := skel.get_bone_pose_scale(32)
+			_check(expected_scale.is_equal_approx(Vector3.ONE), "left holder bone not collapsed: %s" % scene_path)
+			skel.reset_bone_poses()
+			weapon._reset_skeleton_pose()
+			_check(skel.get_bone_pose_position(32).is_equal_approx(expected_pos), "skeleton restores snapshot position: %s" % scene_path)
+			_check(skel.get_bone_pose_rotation(32).is_equal_approx(expected_rot), "skeleton restores snapshot rotation: %s" % scene_path)
+			_check(skel.get_bone_pose_scale(32).is_equal_approx(expected_scale), "skeleton restores snapshot scale: %s" % scene_path)
+		remove_child(weapon)
+		weapon.free()
+
+
+func _test_barrel_falloff() -> void:
+	_check(is_equal_approx(BarrelScript.compute_falloff(0.0, 3.0), 1.0), "barrel blast full damage at center")
+	_check(is_equal_approx(BarrelScript.compute_falloff(3.0, 3.0), BarrelScript.MIN_DAMAGE_FRACTION), "barrel blast edge floor")
+	_check(is_equal_approx(BarrelScript.compute_falloff(1.5, 3.0), 0.625), "barrel blast midpoint falloff")
+	_check(is_equal_approx(BarrelScript.compute_falloff(99.0, 3.0), BarrelScript.MIN_DAMAGE_FRACTION), "barrel blast falloff clamped")
+	_check(is_equal_approx(BarrelScript.compute_falloff(1.0, 0.0), 1.0), "degenerate barrel radius safe")
+
+
+func _test_player_recoil_and_respawn() -> void:
+	var capped := PlayerScript.clamp_recoil(Vector2(3.5, 7.5), Vector2(2.0, 2.0), 8.0, 4.0)
+	_check(is_equal_approx(capped.x, 4.0), "camera recoil yaw cap")
+	_check(is_equal_approx(capped.y, 8.0), "camera recoil pitch cap")
+	var floored := PlayerScript.clamp_recoil(Vector2(0.0, 1.0), Vector2(0.0, -5.0), 8.0, 4.0)
+	_check(is_equal_approx(floored.y, 0.0), "camera recoil cannot pitch below horizon")
+
+	var player = (load("res://player/player.tscn") as PackedScene).instantiate()
+	add_child(player)
+	player.set_physics_process(false)
+	var spawn_origin: Vector3 = player.global_position
+	var spawn_yaw: float = player.camera_pivot.rotation.y
+	var spawn_pitch: float = player.camera_holder.rotation.x
+
+	player.camera_pivot.rotate_y(0.25)
+	player.camera_holder.rotation.x = 0.15
+	var before_kick_yaw: float = player.camera_pivot.rotation.y
+	var before_kick_pitch: float = player.camera_holder.rotation.x
+	player._on_weapon_recoil(Vector2(100.0, 100.0))
+	_check(is_equal_approx(player.recoil_applied.x, PlayerScript.MAX_RECOIL_YAW_DEG), "player recoil yaw clamps")
+	_check(is_equal_approx(player.recoil_applied.y, PlayerScript.MAX_RECOIL_PITCH_DEG), "player recoil pitch clamps")
+	player._update_recoil(0.05)
+	_check(is_equal_approx(player.recoil_applied.y, PlayerScript.MAX_RECOIL_PITCH_DEG), "recoil holds during recovery delay")
+	player._update_recoil(0.1)
+	player._update_recoil(1.0)
+	_check(player.recoil_applied.is_zero_approx(), "recoil recovers to zero")
+	_check(absf(angle_difference(player.camera_pivot.rotation.y, before_kick_yaw)) < 0.001, "recoil recovery restores yaw")
+	_check(is_equal_approx(player.camera_holder.rotation.x, before_kick_pitch), "recoil recovery restores pitch")
+
+	player.get_damage(1000.0, Vector3.ZERO, true)
+	_check(not player.is_alive, "lethal damage marks player dead")
+	_check(player.respawn_timer > 0.0, "death arms respawn timer")
+	player._respawn()
+	_check(player.is_alive, "respawn restores alive state")
+	_check(is_equal_approx(player.current_health, player.MAX_HEALTH), "respawn restores full health")
+	_check(player.global_position.is_equal_approx(spawn_origin), "respawn restores spawn position")
+	_check(absf(angle_difference(player.camera_pivot.rotation.y, spawn_yaw)) < 0.001, "respawn restores camera yaw")
+	_check(is_equal_approx(player.camera_holder.rotation.x, spawn_pitch), "respawn restores camera pitch")
+
+	if Global.player == player:
+		Global.player = null
+	remove_child(player)
+	player.free()
+
+
 func _test_weapon_selection() -> void:
 	var expected_keys := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5]
 	for i in range(expected_keys.size()):
@@ -194,12 +283,14 @@ func _test_audio() -> void:
 			_check(weapon.firing_streams.size() >= 2, "two firing variants exported: %s" % scene_path)
 			for stream in weapon.firing_streams:
 				_check(stream != null, "firing variant loaded: %s" % scene_path)
+			_check(weapon._firing_pool.size() == WeaponScript.FIRE_VOICE_POOL_SIZE, "firing voice pool created: %s" % scene_path)
 			var randomizer := firing.stream as AudioStreamRandomizer
 			_check(randomizer != null, "firing stream is randomizer: %s" % scene_path)
 			if randomizer != null:
 				_check(randomizer.streams_count == weapon.firing_streams.size(), "randomizer uses variants: %s" % scene_path)
 				_check(randomizer.playback_mode == AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS, "firing no immediate repeats: %s" % scene_path)
 				_check(randomizer.random_pitch >= 1.03 and randomizer.random_pitch <= 1.06, "firing pitch variation: %s" % scene_path)
+				_check(is_equal_approx(randomizer.random_pitch, WeaponScript.FIRE_PITCH_VARIATION), "firing pitch matches configured variation: %s" % scene_path)
 				_check(randomizer.random_volume_offset_db >= 1.0 and randomizer.random_volume_offset_db <= 2.0, "firing volume variation: %s" % scene_path)
 
 		for cue_name in ["mag_out_sfx", "mag_in_sfx", "bolt_sfx", "empty_mag_sfx"]:
@@ -216,6 +307,7 @@ func _test_audio() -> void:
 		else:
 			if scene_path.ends_with("lmg.tscn"):
 				_check(is_equal_approx(weapon.reload_time, 4.0), "lmg reload duration")
+				_check(weapon.mag_capacity == 100, "lmg magazine capacity")
 			else:
 				_check(weapon.reload_time >= 1.3 and weapon.reload_time <= 2.5, "ranged reload duration: %s" % scene_path)
 
