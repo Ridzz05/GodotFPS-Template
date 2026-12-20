@@ -14,8 +14,11 @@ const AIM_SPEED_MULT: float = 0.6
 const COYOTE_TIME: float = 0.12
 const JUMP_BUFFER_TIME: float = 0.12
 const PITCH_LIMIT: float = 85.0 * PI / 180.0
-const RECOIL_RECOVERY_FRACTION: float = 0.65
-const RECOIL_RECOVERY_SPEED: float = 8.0
+const MAX_RECOIL_PITCH_DEG: float = 8.0
+const MAX_RECOIL_YAW_DEG: float = 4.0
+const RECOIL_RECOVERY_DELAY: float = 0.12
+const RECOIL_RECOVERY_SPEED: float = 18.0
+const RESPAWN_DELAY: float = 2.5
 
 const BOB_FREQ: float = 2.0
 const BOB_AMP: float = 0.08
@@ -43,10 +46,15 @@ var was_on_floor: bool = false
 var footstep_timer: float = 0.0
 var coyote_timer: float = 0.0
 var jump_buffer_timer: float = 0.0
-var recoil_pending: Vector2 = Vector2.ZERO
+var recoil_applied: Vector2 = Vector2.ZERO
+var recoil_recovery_delay: float = 0.0
+var respawn_timer: float = 0.0
 
 var current_health: float = MAX_HEALTH
 var is_alive: bool = true
+var _spawn_transform: Transform3D
+var _spawn_pivot_rotation: Vector3
+var _spawn_holder_rotation: Vector3
 
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var camera_holder: Node3D = $CameraPivot/CameraHolder
@@ -60,6 +68,11 @@ var _capsule: CapsuleShape3D
 static func should_jump(on_floor: bool, coyote: float, buffer: float) -> bool:
 	return buffer > 0.0 and (on_floor or coyote > 0.0)
 
+static func clamp_recoil(current: Vector2, kick: Vector2, max_pitch: float, max_yaw: float) -> Vector2:
+	var target := current + kick
+	target.y = clampf(target.y, 0.0, max_pitch)
+	target.x = clampf(target.x, -max_yaw, max_yaw)
+	return target
 
 func _ready() -> void:
 	Global.player = self
@@ -67,6 +80,9 @@ func _ready() -> void:
 	Global.weapon_recoil.connect(_on_weapon_recoil)
 	_capsule = collision_shape.shape.duplicate() as CapsuleShape3D
 	collision_shape.shape = _capsule
+	_spawn_transform = global_transform
+	_spawn_pivot_rotation = camera_pivot.rotation
+	_spawn_holder_rotation = camera_holder.rotation
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -85,6 +101,9 @@ func _physics_process(delta: float) -> void:
 			velocity.y += GRAVITY * delta
 		_move_horizontal(Vector3.ZERO, GROUND_ACCEL, delta)
 		move_and_slide()
+		respawn_timer -= delta
+		if respawn_timer <= 0.0:
+			_respawn()
 		return
 
 	_update_recoil(delta)
@@ -200,16 +219,21 @@ func _on_aim_mode_changed(aim_mode: bool) -> void:
 func _on_weapon_recoil(kick: Vector2) -> void:
 	if not is_alive:
 		return
-	_apply_look_delta(kick.x, kick.y)
-	recoil_pending += kick * RECOIL_RECOVERY_FRACTION
-
+	var target := clamp_recoil(recoil_applied, kick, MAX_RECOIL_PITCH_DEG, MAX_RECOIL_YAW_DEG)
+	var applied_kick := target - recoil_applied
+	recoil_applied = target
+	recoil_recovery_delay = RECOIL_RECOVERY_DELAY
+	_apply_look_delta(applied_kick.x, applied_kick.y)
 
 func _update_recoil(delta: float) -> void:
-	if recoil_pending == Vector2.ZERO:
+	if recoil_applied == Vector2.ZERO:
 		return
-	var remaining := recoil_pending.move_toward(Vector2.ZERO, RECOIL_RECOVERY_SPEED * delta)
-	var applied_back := recoil_pending - remaining
-	recoil_pending = remaining
+	if recoil_recovery_delay > 0.0:
+		recoil_recovery_delay = maxf(0.0, recoil_recovery_delay - delta)
+		return
+	var remaining := recoil_applied.move_toward(Vector2.ZERO, RECOIL_RECOVERY_SPEED * delta)
+	var applied_back := recoil_applied - remaining
+	recoil_applied = remaining
 	_apply_look_delta(-applied_back.x, -applied_back.y)
 
 
@@ -232,8 +256,28 @@ func get_damage(damage: float, direction: Vector3, is_enemy_damage: bool = false
 	current_health = maxf(0.0, current_health - damage)
 	if current_health <= 0.0:
 		is_alive = false
+		respawn_timer = RESPAWN_DELAY
+		recoil_applied = Vector2.ZERO
+		recoil_recovery_delay = 0.0
 		_set_sprinting(false)
 		Global.player_dead.emit()
 	else:
 		velocity += direction * HIT_STAGGER
 	Global.player_health_changed.emit(-applied, current_health, MAX_HEALTH, is_enemy_damage)
+
+func _respawn() -> void:
+	global_transform = _spawn_transform
+	velocity = Vector3.ZERO
+	camera_pivot.rotation = _spawn_pivot_rotation
+	camera_holder.rotation = _spawn_holder_rotation
+	camera_pivot.position.y = STAND_EYE_HEIGHT
+	_set_crouching(false)
+	is_sprinting = false
+	is_aiming = false
+	recoil_applied = Vector2.ZERO
+	recoil_recovery_delay = 0.0
+	respawn_timer = 0.0
+	current_health = MAX_HEALTH
+	is_alive = true
+	Global.aim_mode_changed.emit(false)
+	Global.player_health_changed.emit(MAX_HEALTH, MAX_HEALTH, MAX_HEALTH, false)

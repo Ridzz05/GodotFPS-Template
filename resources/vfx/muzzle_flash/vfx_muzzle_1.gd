@@ -6,7 +6,7 @@ extends Node3D
 @onready var sparks: GPUParticles3D = $Sparks
 
 
-@export var flash_duration = 0.05
+@export var flash_duration = 0.03
 
 
 func _ready():

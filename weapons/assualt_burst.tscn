@@ -1,8 +1,8 @@
 [gd_scene format=3 uid="uid://cwnp28v78he3g"]
 
 [ext_resource type="PackedScene" uid="uid://dtkna74y7fni" path="res://common/weapon/weapon_base.tscn" id="1_l61x2"]
-[ext_resource type="AudioStream" uid="uid://ctsmswa8jnsu" path="res://resources/sfx/weapons/shot_rifle.wav" id="2_rifle"]
-[ext_resource type="AudioStream" uid="uid://dkuru5exjus5w" path="res://resources/sfx/weapons/shot_rifle_b.wav" id="3_rifleb"]
+[ext_resource type="AudioStream" path="res://resources/sfx/weapons/shot_burst.wav" id="2_burst"]
+[ext_resource type="AudioStream" path="res://resources/sfx/weapons/shot_burst_b.wav" id="3_burstb"]
 
 [node name="AssualtBurstRifle" unique_id=1058031305 instance=ExtResource("1_l61x2")]
 firing_distance = 60.0
@@ -12,7 +12,7 @@ bullet_type = 3
 cooldown = 0.1
 burst_mode = true
 mag_capacity = 40
-firing_streams = Array[AudioStream]([ExtResource("2_rifle"), ExtResource("3_rifleb")])
+firing_streams = Array[AudioStream]([ExtResource("2_burst"), ExtResource("3_burstb")])
 firing_volume_db = -2.0
 focused_aim_fov = 55.0
 focused_aim_angle = 1.0
@@ -79,7 +79,7 @@ bones/30/position = Vector3(0.0045043114, 0.056675944, 0.03962656)
 bones/30/rotation = Quaternion(0.46968603, 0.4977992, -0.14786386, 0.71395195)
 bones/31/rotation = Quaternion(-0.026139356, 0.029967034, -0.18505952, 0.98192245)
 bones/32/position = Vector3(0.000120500576, 0.08684495, 1.5982296e-06)
-bones/32/scale = Vector3(0, 0, 0)
+bones/32/scale = Vector3(1, 1, 1)
 
 [node name="Holder_R" parent="fps_demo_arms/Armature/Skeleton3D" index="0" unique_id=1494776215]
 transform = Transform3D(0.015240125, -0.9998839, -1.9998069e-07, -0.085662216, -0.0013057649, 0.9963234, -0.9962078, -0.015184255, -0.08567216, 0.03417477, -0.20575416, -0.15680978)
@@ -94,7 +94,7 @@ transform = Transform3D(0.9998839, 0.015240125, -1.7881393e-07, 0.001305744, -0.
 visible = true
 
 [node name="Holder_L" parent="fps_demo_arms/Armature/Skeleton3D" index="2" unique_id=39474225]
-transform = Transform3D(0, 0, 0, 0, 0, 0, 0, 0, 0, -0.02288796, -0.14260101, -0.57323265)
+transform = Transform3D(-0.8915605, 0.017932465, -0.4525462, -0.22801897, 0.84556705, 0.4827255, 0.39131474, 0.5335682, -0.74978477, -0.02288796, -0.14260101, -0.57323265)
 
 [node name="hand_L" parent="fps_demo_arms/Armature/Skeleton3D" index="3" unique_id=427133420]
 transform = Transform3D(0.01793304, 0.8915605, -0.45254636, 0.84556663, 0.22801858, 0.4827259, 0.53356826, -0.39131498, -0.7497848, -0.10031693, -0.16250594, -0.539312)

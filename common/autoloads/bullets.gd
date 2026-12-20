@@ -39,7 +39,7 @@ var ammo_inventory: Dictionary = {
 		"max": 40
 	},
 	AmmoType.LMG: {
-		"current": 100,
+		"current": 200,
 		"max": 400
 	},
 	AmmoType.SNIPER: {

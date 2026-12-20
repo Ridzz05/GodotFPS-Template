@@ -68,8 +68,11 @@ const VISUAL_RECOIL_MAX_ROTATION: Vector3 = Vector3(0.04, 0.015, 0.015)
 const RECOIL_YAW_PATTERN := [0.6, -0.9, 0.45, -0.75, 0.3]
 const MUZZLE_FLASH_CAP: int = 16
 const BULLET_DECAL_CAP: int = 64
-const FIRE_PITCH_VARIATION: float = 1.04
+const FIRE_PITCH_VARIATION: float = 1.05
 const FIRE_VOLUME_VARIATION_DB: float = 1.5
+const FIRE_VOICE_POOL_SIZE: int = 4
+const MUZZLE_VFX_FORWARD_OFFSET: float = 0.12
+const KNIFE_IMPACT_STREAM_PATH: String = "res://resources/sfx/weapons/knife_impact.wav"
 const RELOAD_CUE_PITCH_MAG_OUT: float = 1.0
 const RELOAD_CUE_PITCH_MAG_IN: float = 1.04
 const RELOAD_CUE_PITCH_BOLT: float = 0.95
@@ -77,9 +80,9 @@ const RELOAD_MAG_IN_PROGRESS: float = 0.30
 const RELOAD_BOLT_PROGRESS: float = 0.52
 
 static func recoil_step(index: int, kick: Vector2, max_pitch: float, aimed: bool) -> Vector2:
-	var scale := 0.65 if aimed else 1.0
-	var pitch := minf(kick.y * (1.0 + index * 0.2), max_pitch) * scale
-	var yaw := kick.x * float(RECOIL_YAW_PATTERN[index % RECOIL_YAW_PATTERN.size()]) * scale
+	var aim_scale := 0.65 if aimed else 1.0
+	var pitch := minf(kick.y * (1.0 + index * 0.2), max_pitch) * aim_scale
+	var yaw := kick.x * float(RECOIL_YAW_PATTERN[index % RECOIL_YAW_PATTERN.size()]) * aim_scale
 	return Vector2(yaw, pitch)
 
 static func next_bloom(current: float, increment: float, maximum: float) -> float:
@@ -181,6 +184,12 @@ var _bob_weight: float = 0.0
 var _last_camera_basis: Basis = Basis.IDENTITY
 var _has_last_camera_basis: bool = false
 var _skeleton: Skeleton3D
+var _initial_bone_positions: PackedVector3Array = PackedVector3Array()
+var _initial_bone_rotations: Array[Quaternion] = []
+var _initial_bone_scales: PackedVector3Array = PackedVector3Array()
+var _firing_pool: Array[AudioStreamPlayer3D] = []
+var _firing_pool_index: int = 0
+var _melee_impact_sfx: AudioStreamPlayer3D
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
@@ -193,6 +202,7 @@ func _ready() -> void:
 
 	if fps_arms_root != null:
 		_skeleton = fps_arms_root.find_child("Skeleton3D", true, false) as Skeleton3D
+	_snapshot_skeleton_pose()
 	if animation_player != null and not animation_player.animation_finished.is_connected(_on_animation_finished):
 		animation_player.animation_finished.connect(_on_animation_finished)
 	if not Global.player_dead.is_connected(_on_player_dead):
@@ -204,6 +214,7 @@ func _ready() -> void:
 	_configure_sfx(bolt_sfx, 20.0)
 	_configure_sfx(empty_mag_sfx, 20.0)
 	_setup_firing_stream()
+	_setup_melee_impact_sfx()
 
 func _configure_sfx(player: AudioStreamPlayer3D, max_dist: float, polyphony: int = 1) -> void:
 	if player == null:
@@ -225,9 +236,51 @@ func _setup_firing_stream() -> void:
 		if stream != null:
 			randomizer.add_stream(stream_index, stream)
 			stream_index += 1
-	if randomizer.streams_count > 0:
-		firing_sfx.stream = randomizer
-		firing_sfx.volume_db = firing_volume_db
+	if randomizer.streams_count == 0:
+		return
+	firing_sfx.stream = randomizer
+	firing_sfx.volume_db = firing_volume_db
+	_firing_pool.clear()
+	_firing_pool.append(firing_sfx)
+	for i in range(1, FIRE_VOICE_POOL_SIZE):
+		var voice := AudioStreamPlayer3D.new()
+		voice.name = "FiringVoice%d" % i
+		voice.stream = randomizer
+		voice.volume_db = firing_volume_db
+		voice.bus = &"SFX"
+		voice.max_distance = 80.0
+		voice.max_polyphony = 4
+		var parent := firing_sfx.get_parent()
+		if parent != null:
+			parent.add_child(voice)
+			_firing_pool.append(voice)
+
+func _setup_melee_impact_sfx() -> void:
+	if not is_melee_weapon or firing_sfx == null or not ResourceLoader.exists(KNIFE_IMPACT_STREAM_PATH):
+		return
+	var stream := load(KNIFE_IMPACT_STREAM_PATH) as AudioStream
+	if stream == null:
+		return
+	_melee_impact_sfx = AudioStreamPlayer3D.new()
+	_melee_impact_sfx.name = "MeleeImpactSFX"
+	_melee_impact_sfx.stream = stream
+	_melee_impact_sfx.volume_db = -1.0
+	_configure_sfx(_melee_impact_sfx, 20.0)
+	var parent := firing_sfx.get_parent()
+	if parent != null:
+		parent.add_child(_melee_impact_sfx)
+	else:
+		add_child(_melee_impact_sfx)
+
+func _play_firing_sfx() -> void:
+	if _firing_pool.is_empty():
+		if firing_sfx != null:
+			firing_sfx.play()
+		return
+	var voice := _firing_pool[_firing_pool_index % _firing_pool.size()]
+	_firing_pool_index = (_firing_pool_index + 1) % _firing_pool.size()
+	if voice != null:
+		voice.play()
 
 func initialize(camera: Camera3D, raycast: RayCast3D, raycast_origin: Node3D) -> void:
 	main_camera = camera
@@ -323,14 +376,14 @@ func fire_weapon() -> void:
 	_trigger_visual_recoil()
 	
 	# Play fire SFX
-	if firing_sfx:
-		firing_sfx.play()
+	_play_firing_sfx()
 	
 	# Muzzle flash VFX (ranged weapons only)
 	if not is_melee_weapon and firing_vfx and muzzle_flash_position:
 		prune_spawn_group(get_tree(), &"muzzle_flash", MUZZLE_FLASH_CAP)
 		var muzzle_instance = firing_vfx.instantiate()
 		muzzle_flash_position.add_child(muzzle_instance)
+		muzzle_instance.position = Vector3(0.0, 0.0, -MUZZLE_VFX_FORWARD_OFFSET)
 
 	# Perform raycast hit detection
 	if weapon_ray_cast and ray_cast_origin:
@@ -369,6 +422,8 @@ func fire_weapon() -> void:
 			if collider and collider.has_method("get_damage"):
 				var direction = (hit_point - global_position).normalized()
 				collider.get_damage(damage, direction)
+				if is_melee_weapon and _melee_impact_sfx != null:
+					_melee_impact_sfx.play()
 				Global.hit_confirmed.emit(false)
 	
 	# Start cooldown
@@ -619,9 +674,25 @@ func _clear_animation_state() -> void:
 		animation_player.stop()
 	_reset_skeleton_pose()
 
+func _snapshot_skeleton_pose() -> void:
+	_initial_bone_positions.clear()
+	_initial_bone_rotations.clear()
+	_initial_bone_scales.clear()
+	if _skeleton == null:
+		return
+	var bone_count := _skeleton.get_bone_count()
+	for bone_idx in range(bone_count):
+		_initial_bone_positions.append(_skeleton.get_bone_pose_position(bone_idx))
+		_initial_bone_rotations.append(_skeleton.get_bone_pose_rotation(bone_idx))
+		_initial_bone_scales.append(_skeleton.get_bone_pose_scale(bone_idx))
+
 func _reset_skeleton_pose() -> void:
-	if _skeleton != null:
-		_skeleton.reset_bone_poses()
+	if _skeleton == null or _initial_bone_positions.is_empty():
+		return
+	for bone_idx in range(_initial_bone_positions.size()):
+		_skeleton.set_bone_pose_position(bone_idx, _initial_bone_positions[bone_idx])
+		_skeleton.set_bone_pose_rotation(bone_idx, _initial_bone_rotations[bone_idx])
+		_skeleton.set_bone_pose_scale(bone_idx, _initial_bone_scales[bone_idx])
 
 func _on_animation_finished(anim_name: StringName) -> void:
 	if anim_name == StringName(animation_fire) or anim_name == StringName(animation_reload):

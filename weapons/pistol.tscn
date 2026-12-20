@@ -15,6 +15,9 @@ spread_max = 2.5
 [node name="StandardAimPosition" parent="." index="0" unique_id=643753700]
 transform = Transform3D(0.99999994, 0, 0, 0, 1, 0, 0, 0, 0.99999994, 0.15, -0.02, -0.1)
 
+[node name="FocusedAimPosition" parent="." index="1" unique_id=1608304768]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.01, 0.05)
+
 [node name="fps_demo_arms" parent="." index="6" unique_id=1804116874]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, -0.02, -0.1)
 
