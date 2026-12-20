@@ -4,9 +4,12 @@ const CLAW_HOLD_TIME: float = 2.0
 const CLAW_FADE_TIME: float = 0.3
 const OVERLAY_FADE_TIME: float = 1.0
 const OVERLAY_PEAK_ALPHA: float = 0.75
+const ENEMY_OVERLAY_PEAK_ALPHA: float = 0.85
+const HURT_SFX_PATH: String = "res://resources/sfx/hud/player_hurt.wav"
 
 @onready var claw_rect: TextureRect = $ClawRect
 @onready var damage_overlay: ColorRect = $DamageOverlay
+@onready var hurt_sound: AudioStreamPlayer = $HurtSound
 
 var damage_tween: Tween
 var claw_tween: Tween
@@ -15,7 +18,18 @@ var claw_tween: Tween
 func _ready() -> void:
 	claw_rect.visible = false
 	damage_overlay.visible = false
+	damage_overlay.modulate.a = 0.0
+	_setup_hurt_sound()
 	Global.player_health_changed.connect(_on_player_health_changed)
+
+
+func _setup_hurt_sound() -> void:
+	if AudioServer.get_bus_index("SFX") >= 0:
+		hurt_sound.bus = &"SFX"
+	if ResourceLoader.exists(HURT_SFX_PATH):
+		var stream := load(HURT_SFX_PATH) as AudioStream
+		if stream != null:
+			hurt_sound.stream = stream
 
 
 func _on_player_health_changed(health_change: float, _current_health: float, _max_health: float, is_enemy_damage: bool) -> void:
@@ -48,10 +62,16 @@ func _on_player_health_changed(health_change: float, _current_health: float, _ma
 		claw_tween.tween_property(claw_rect, "modulate:a", 0.0, CLAW_FADE_TIME)
 		claw_tween.tween_callback(func() -> void: claw_rect.visible = false)
 
-	damage_overlay.modulate.a = OVERLAY_PEAK_ALPHA
+		if hurt_sound.stream != null:
+			hurt_sound.play()
+
+	damage_overlay.modulate.a = ENEMY_OVERLAY_PEAK_ALPHA if is_enemy_damage else OVERLAY_PEAK_ALPHA
 	damage_overlay.visible = true
 	if damage_tween:
 		damage_tween.kill()
 	damage_tween = create_tween()
 	damage_tween.tween_property(damage_overlay, "modulate:a", 0.0, OVERLAY_FADE_TIME)
-	damage_tween.tween_callback(func() -> void: damage_overlay.visible = false)
+	damage_tween.tween_callback(func() -> void:
+		damage_overlay.modulate.a = 0.0
+		damage_overlay.visible = false
+	)
